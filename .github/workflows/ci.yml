@@ -151,4 +151,4 @@ jobs:
           WEBKIT_DISABLE_DMABUF_RENDERER: '1'
         run: |
           OMSIHUB_DATA_DIR="$RUNNER_TEMP/omsihub-data" OMSIHUB_SELFTEST_FIXTURES="$PWD/fixtures" \
-            timeout 120 xvfb-run -a target/release/omsi-hub
+            timeout 120 xvfb-run -a target/release/Omsi-Hub-Reborn
