@@ -36,13 +36,21 @@ pub fn call(cmd: &str, args: &Value, p: &dyn Platform) -> Answer {
         "hub_setup_omsi2" => Ok(check_omsi2(&arg::<String>(args, "folder")?)),
         "hub_setup_save" => setup_save(&arg::<String>(args, "openomsi")?, &arg::<String>(args, "omsi2")?, arg::<Option<String>>(args, "language")?),
         "hub_migrate_scan" => {
-            let found = migrate::scan(&migrate::old_folder());
-            Ok(json!({ "folder": found.folder, "items": found.items, "companies": found.companies, "careers": found.careers, "preview": migrate::preview(&found) }))
+            let requested = arg::<Option<String>>(args, "source")?;
+            let (source, found) = migrate::source(requested.as_deref())?;
+            Ok(migration_info(source, &found))
         }
         "hub_migrate_import" => {
-            let found = migrate::scan(&migrate::old_folder());
-            let n = migrate::import(&found)?;
-            Ok(json!({ "imported": n, "preview": migrate::preview(&found), "settings": Settings::load() }))
+            if drive::watching() {
+                return Err("Close the running game before importing saves".into());
+            }
+            let requested = arg::<Option<String>>(args, "source")?;
+            let (_, found) = migrate::source(requested.as_deref())?;
+            if found.is_empty() {
+                return Err("No local Omsi-Hub saves found in this folder".into());
+            }
+            let done = migrate::import(&found)?;
+            Ok(json!({ "imported": done.copied.len(), "kept": done.kept.len(), "preview": migrate::preview(&found), "settings": Settings::load() }))
         }
         "hub_migrate_skip" => {
             let mut s = Settings::load();
@@ -105,18 +113,23 @@ pub fn check_openomsi(folder: &str) -> Value {
     match hub_game::check_folder_probing(Path::new(folder), &hub_core::paths::home_dir(), &cache) {
         Err(problem) => json!({ "ok": false, "problem": problem, "text": problem.text() }),
         Ok(c) => {
+            // Only our staged game gets the fork exception. The normal version and plugin
+            // compatibility checks still apply; an arbitrary old installation remains refused.
+            let bundled =
+                hub_core::paths::bundled_runtime().and_then(|runtime| std::fs::canonicalize(runtime).ok()).zip(std::fs::canonicalize(folder).ok()).is_some_and(|(runtime, chosen)| runtime == chosen);
             let too_old = c.install.version.as_ref().is_some_and(|v| *v < hub_game::compat::FIRST_SUPPORTED);
             let ok = c.compat.level != Level::Unsupported;
             let (say, vars) = if too_old {
                 let version = c.install.version.as_ref().map(|v| v.to_string()).unwrap_or_default();
                 ("This openOMSI is %{version}: Omsi-Hub needs %{needs} or newer. Update openOMSI.".to_string(), json!({ "version": version, "needs": hub_game::compat::FIRST_SUPPORTED.to_string() }))
-            } else if c.install.omsihub_build {
+            } else if c.install.omsihub_build && !bundled {
                 ("This is the old Omsi-Hub's own game: choose the folder of the official openOMSI".to_string(), json!({}))
             } else {
                 (c.compat.notes.first().cloned().unwrap_or_default(), json!({}))
             };
             json!({
-                "ok": ok && !c.install.omsihub_build,
+                "ok": ok && (bundled || !c.install.omsihub_build),
+                "bundled": bundled,
                 "too_old": too_old,
                 "text": filled(&say, &vars),
                 "say": say,
@@ -154,13 +167,20 @@ fn filled(say: &str, vars: &Value) -> String {
 
 fn setup_state() -> Value {
     let s = Settings::load();
-    let found = migrate::scan(&migrate::old_folder());
+    let (source, found) = migrate::source(None).expect("default migration source");
+    let mut migration = migration_info(source, &found);
+    migration["offer"] = json!(!s.migrated && !found.is_empty());
     json!({
         "settings": s,
         "openomsi": (!s.openomsi_folder.is_empty()).then(|| check_openomsi(&s.openomsi_folder)),
         "omsi2": (!s.omsi2_folder.is_empty()).then(|| check_omsi2(&s.omsi2_folder)),
-        "migrate": { "offer": !s.migrated && !found.is_empty(), "folder": found.folder, "companies": found.companies, "careers": found.careers, "files": found.items.len(), "preview": migrate::preview(&found) },
+        "migrate": migration,
     })
+}
+
+fn migration_info(source: &str, found: &migrate::Found) -> Value {
+    let conflicts = migrate::company_conflicts(found, &hub_core::data_dir());
+    json!({ "source": source, "available": !found.is_empty(), "folder": found.folder, "items": found.items, "companies": found.companies, "careers": found.careers, "files": found.items.len(), "preview": migrate::preview(found), "conflicts": conflicts })
 }
 
 fn suggest() -> Value {
@@ -169,12 +189,24 @@ fn suggest() -> Value {
     // (the openOMSI openOMSI's own launcher plays first: its mods are the player's)
     let played = hub_core::paths::launcher_openomsi(&home);
     let others = hub_game::find::openomsi_candidates(&home, omsi2.first().map(Path::new)).into_iter().filter(|p| Some(p) != played.as_ref());
-    let openomsi: Vec<String> = played.clone().into_iter().chain(others).map(|p| p.to_string_lossy().into_owned()).collect();
-    json!({ "openomsi": openomsi, "omsi2": omsi2 })
+    let bundled = hub_core::paths::bundled_runtime();
+    let mut openomsi: Vec<String> = Vec::new();
+    for path in bundled.iter().cloned().chain(played.clone()).chain(others) {
+        let path = path.to_string_lossy().into_owned();
+        if !openomsi.contains(&path) {
+            openomsi.push(path);
+        }
+    }
+    json!({ "openomsi": openomsi, "omsi2": omsi2, "bundled": bundled.map(|p| p.to_string_lossy().into_owned()) })
 }
 
 fn setup_save(openomsi: &str, omsi2: &str, language: Option<String>) -> Answer {
-    let o = check_openomsi(openomsi);
+    // Keep an installed openOMSI as the fallback; the bundled runtime is selected
+    // automatically at launch, not stored over the user's external installation.
+    let bundled = hub_core::paths::bundled_runtime().map(|p| p.to_string_lossy().into_owned());
+    let selected = check_openomsi(openomsi);
+    let own = bundled.as_deref().map(check_openomsi);
+    let o = own.filter(|v| v["ok"] == true).unwrap_or_else(|| selected.clone());
     if o["ok"] != true {
         return Err(o["text"].as_str().unwrap_or("openOMSI was not found").to_string());
     }
@@ -183,7 +215,11 @@ fn setup_save(openomsi: &str, omsi2: &str, language: Option<String>) -> Answer {
         return Err(r["text"].as_str().unwrap_or("OMSI 2 was not found").to_string());
     }
     let mut s = Settings::load();
-    s.openomsi_folder = openomsi.trim().to_string();
+    let external = (selected["ok"] == true && selected["bundled"] != true)
+        .then(|| openomsi.trim().to_string())
+        .or_else(|| hub_core::paths::launcher_openomsi(&hub_core::paths::home_dir()).map(|p| p.to_string_lossy().into_owned()))
+        .or_else(|| (!s.openomsi_folder.is_empty() && check_openomsi(&s.openomsi_folder)["bundled"] != true && check_openomsi(&s.openomsi_folder)["ok"] == true).then(|| s.openomsi_folder.clone()));
+    s.openomsi_folder = external.or(bundled).unwrap_or_else(|| openomsi.trim().to_string());
     s.omsi2_folder = omsi2.trim().to_string();
     if let Some(l) = language.filter(|l| !l.is_empty()) {
         s.language = l;

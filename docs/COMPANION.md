@@ -61,7 +61,7 @@ on Windows the add-on looks, while the server runs, whether the phones get in (`
 letting the port in, and no rule blocking the program. When the player turns Phone & tablet on
 and they would not get in, it sets that right once - the rules blocking the program switched
 off, its own rule for the port on every kind of network - by starting its own program again with
-the administrator's rights (`omsi-hub.exe --companion-firewall <port>`, which sets the rules and
+the administrator's rights (`Omsi-Hub-Reborn.exe --companion-firewall <port>`, which sets the rules and
 ends before any window), and Windows asks whether Omsi-Hub may (UAC). Never a script or
 PowerShell: a hidden PowerShell with the administrator's rights is what malware does, and virus
 scanners quarantined the app for it. Clicked away, or found shut as the app starts, the

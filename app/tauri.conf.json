@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Omsi-Hub",
-  "mainBinaryName": "omsi-hub",
+  "productName": "Omsi-Hub-Reborn",
+  "mainBinaryName": "Omsi-Hub-Reborn",
   "version": "1.2.2",
-  "identifier": "com.omsihub.app",
+  "identifier": "com.omsihub.reborn",
   "build": {
     "frontendDist": "../ui"
   },
@@ -16,9 +16,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYxMDZBMzdCREUwNEZDNjAKUldSZy9BVGVlNk1HWWVwVXpvR2Z4eEVBL2FTZkdwc2doS2pRNE96OWsyQm5iOU5NR05PU0ZoNTEK",
+      "pubkey": "",
       "endpoints": [
-        "https://github.com/Omsi-Hub/Omsi-Hub-Addon/releases/latest/download/latest.json"
+        "https://github.com/pickamitobots/Omsi-Hub-Reborn/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"
@@ -27,11 +27,11 @@
   },
   "bundle": {
     "active": true,
-    "publisher": "Omsi-Hub",
-    "homepage": "https://omsihub.com",
+    "publisher": "Omsi-Hub-Reborn",
+    "homepage": "https://github.com/pickamitobots/Omsi-Hub-Reborn",
     "copyright": "Copyright (c) Omsi-Hub",
     "category": "SimulationGame",
-    "shortDescription": "The add-on for openOMSI",
+    "shortDescription": "Omsi-Hub Reborn",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -50,6 +50,6 @@
     },
     "license": "Proprietary",
     "licenseFile": "../LICENSE",
-    "longDescription": "Omsi-Hub turns OMSI 2 into a working bus job: real duties from the timetable, your own transport company with RosterFlow for the rosters, a career that counts, the timetable and depot editors, and friends on the same roads. It is an add-on: it builds on the openOMSI (0.2.22 or newer) and the original OMSI 2 you have installed, and never changes their files."
+    "longDescription": "Experimental Omsi-Hub Reborn launcher, with an optional bundled game runtime; requires an original OMSI 2 installation for maps, buses and mods."
   }
 }

@@ -206,7 +206,16 @@ pub(crate) fn endpoints() -> Endpoints {
     #[cfg(test)]
     return Endpoints::new("https://127.0.0.1:9", "sb_publishable_test").unwrap();
     #[cfg(not(test))]
-    return standin().unwrap_or_else(Endpoints::supabase);
+    return standin().unwrap_or_else(|| Endpoints::new("https://127.0.0.1:9", "sb_publishable_reborn_offline").unwrap());
+}
+
+/// No Reborn-owned account backend has been configured yet. Keep the optional
+/// service code for a future backend, but never contact the old project's service.
+pub(crate) fn services_available() -> bool {
+    #[cfg(test)]
+    return true;
+    #[cfg(not(test))]
+    return standin().is_some();
 }
 
 /// A debug build's stand-in on this computer (`OMSIHUB_STANDIN=http://127.0.0.1:54321`, the key
@@ -226,7 +235,7 @@ fn new_store() -> Box<dyn store::SecretStore> {
     return Box::new(store::MemoryStore::new());
     // (a stand-in's session is not the player's: it stays out of the OS's store)
     #[cfg(not(test))]
-    return if standin().is_some() { Box::new(store::MemoryStore::new()) } else { store::os_store() };
+    return Box::new(store::MemoryStore::new());
 }
 
 /// `f` with the client, made (and the stored session read) on the first call.
@@ -245,6 +254,9 @@ fn unix_now() -> u64 {
 const FILE: &str = "omsihub-online.json";
 
 fn local() -> bool {
+    if !services_available() {
+        return true;
+    }
     std::fs::read_to_string(hub_core::data_dir().join(FILE)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.get("local").and_then(Value::as_bool)).unwrap_or(false)
 }
 
@@ -521,6 +533,9 @@ pub(crate) fn account_user() -> String {
 }
 
 fn start_worker() {
+    if !services_available() {
+        return;
+    }
     let mut v = view();
     if v.worker {
         return;
@@ -644,7 +659,8 @@ fn state() -> Value {
     json!({
         "mode": mode,
         "account_of": if v.signed_in && !mine { crate::drivers::account_driver() } else { None },
-        "offline": v.offline,
+        "offline": v.offline || !services_available(),
+        "services_available": services_available(),
         "lasting": v.lasting,
         "need_profile": v.need_profile,
         "no_password": v.signed_in && v.no_password,
@@ -660,8 +676,8 @@ fn state() -> Value {
         "badge": new_requests + new_invites,
         "hosting": hosting,
         "together": together_enabled(),
-        "sign_up_url": hub_online::sign_up_page(),
-        "board_url": format!("{}/leaderboard.html", hub_online::SITE),
+        "sign_up_url": services_available().then(hub_online::sign_up_page),
+        "board_url": services_available().then(|| format!("{}/leaderboard.html", hub_online::SITE)),
         "privacy": { "version": privacy::VERSION, "needed": v.signed_in && v.need_privacy, "amended": v.privacy_before > 0 },
     })
 }
@@ -992,6 +1008,9 @@ fn dismiss(args: &Value) -> Value {
 /// An `ol_` command.
 pub fn call(cmd: &str, args: &Value, _p: &dyn Platform) -> Answer {
     set_language(str_arg(args, "lang"));
+    if !services_available() && !matches!(cmd, "ol_state" | "ol_local" | "ol_presence" | "ol_seen" | "ol_refresh" | "ol_privacy" | "ol_companies") {
+        return Ok(json!({ "error": "Reborn account services are not configured. Play locally without an account.", "code": "offline" }));
+    }
     let id = || str_arg(args, "id").to_string();
     Ok(match cmd {
         "ol_state" => state(),

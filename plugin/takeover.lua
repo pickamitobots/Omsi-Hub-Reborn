@@ -22,6 +22,7 @@ local want
 local state = "off"
 local looked = 0
 local say = function() end
+local translate
 
 local function fn(name)
   local t = omsi
@@ -38,7 +39,8 @@ local function same(a, b)
 end
 
 -- `assignment` the drive's; `notify(text, title, icon)` tells the driver; `tr` the texts
-function M.setup(assignment, notify)
+function M.setup(assignment, notify, translate_trip)
+  translate = translate_trip
   want, state, looked = nil, "off", 0
   say = notify or function() end
   if type(assignment) == "table" and type(assignment.take_over) == "table" and (assignment.take_over.line or "") ~= "" then
@@ -141,7 +143,9 @@ function M.frame(dt)
   looked = looked + (dt or 0)
   if fn("timetable.buses") then
     for _, b in ipairs(omsi.timetable.buses() or {}) do
-      if type(b) == "table" and b.x and b.y and same(b.line, want.line) and same(b.tour, want.tour) then
+      local line, tour = b.line, b.tour
+      if translate then line, tour = translate(line, tour, b.trip, b.departure) end
+      if type(b) == "table" and b.x and b.y and line and same(line, want.line) and same(tour, want.tour) then
         state = "busy"
         take(b)
         return

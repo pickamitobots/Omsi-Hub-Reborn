@@ -7,6 +7,10 @@ rust-version.workspace = true
 description = "Omsi-Hub, the desktop app: its window (Tauri 2, stock), the page in ui/, and the commands that reach hub-api"
 publish = false
 
+[[bin]]
+name = "Omsi-Hub-Reborn"
+path = "src/main.rs"
+
 [build-dependencies]
 tauri-build = { version = "2.7", features = [] }
 

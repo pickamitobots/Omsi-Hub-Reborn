@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://omsihub.com"><img src="assets/brand/banner.png" alt="Omsi-Hub: built for realism, made for immersion. The add-on for openOMSI." width="100%"></a>
+  <a href="https://github.com/pickamitobots/Omsi-Hub-Reborn"><img src="assets/brand/banner.png" alt="Omsi-Hub-Reborn: built for realism, made for immersion. The add-on for openOMSI." width="100%"></a>
 </p>
 
 <p align="center">

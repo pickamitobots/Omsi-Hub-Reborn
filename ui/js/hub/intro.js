@@ -151,7 +151,7 @@ function timingOf(route) {
   // (the ring: from where the pen sets down round to its foot, where the line begins)
   const ring = len - (MARK.lineEnd - MARK.ringEnd);
   const along = (x) => clamp01((ring + x - MARK.ringEnd) / len);
-  const letters = MARK.words.flatMap((w) => w.map(([, box]) => along((box[0] + box[2]) / 2)));
+  const letters = [...MARK.words, MARK.reborn].flatMap((w) => w.map(([, box]) => along((box[0] + box[2]) / 2)));
   return { len, ring: ring / len, letters, stops: MARK.stops.map(([x], k) => (k === MARK.stops.length - 1 ? 1 : along(x))) };
 }
 
@@ -204,10 +204,12 @@ export function startIntro() {
   const bus = el('path', { d: MARK.bus, class: 'hub-i-ink' }, svg);
   const light1 = el('g', { 'clip-path': 'url(#hub-intro-cut)' }, svg);
   const heavy = el('g', {}, svg);
+  const reborn = el('g', {}, svg);
   const letters = [];
   MARK.words.forEach((w, n) => {
     for (const [, , d] of w) letters.push([n, el('path', n === 0 ? { d, class: 'hub-i-ink' } : { d, fill: '#F58620', stroke: '#F58620', 'stroke-width': 7, 'stroke-linejoin': 'round' }, n === 0 ? light1 : heavy)]);
   });
+  for (const [, , d] of MARK.reborn) letters.push([2, el('path', { d, class: 'hub-i-ink' }, reborn)]);
   const stops = MARK.stops.map(([x, was, inner]) => {
     const g = el('g', {}, svg);
     g.innerHTML = x === was ? inner : `<g transform="translate(${(x - was).toFixed(1)} 0)">${inner}</g>`;
@@ -308,7 +310,8 @@ export function startIntro() {
       const [alpha, rest] = L.letters[k];
       path.style.opacity = alpha ** 2.2;
       if (n === 0) path.setAttribute('transform', `translate(0 ${rest * LIGHT_CAP * 0.5})`);
-      else path.setAttribute('transform', `translate(${dir[0] * rest * SLIDE * HEAVY_CAP} ${dir[1] * rest * SLIDE * HEAVY_CAP})`);
+      else if (n === 1) path.setAttribute('transform', `translate(${dir[0] * rest * SLIDE * HEAVY_CAP} ${dir[1] * rest * SLIDE * HEAVY_CAP})`);
+      else path.setAttribute('transform', `translate(0 ${rest * 25})`);
     });
     requestAnimationFrame(frame);
   };

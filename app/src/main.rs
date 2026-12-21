@@ -324,7 +324,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![call, call_bytes, pick_folder, pick_file, open_url, open_path, selftest_report])
         .setup(move |app| {
-            let mut w = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into())).title("Omsi-Hub").inner_size(1280.0, 820.0).min_inner_size(1024.0, 680.0).center();
+            let mut w =
+                tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into())).title("Omsi-Hub-Reborn").inner_size(1280.0, 820.0).min_inner_size(1024.0, 680.0).center();
             if selftest {
                 w = w.initialization_script("window.__OMSIHUB_SELFTEST__ = true;");
                 // (the first-run setup tried on fake folders: `fixtures/` of the repository)

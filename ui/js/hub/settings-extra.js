@@ -22,6 +22,7 @@ import { ModsPanel } from './mods.js';
 import { GameSettingsPanel } from './gamesettings.js';
 import { ControllersPanel } from './controllers.js';
 import { CompanionPanel } from './companion.js';
+import { ImportSavesPanel } from '../setup.js';
 
 const pct = (v) => `${Math.round(v * 100)} %`;
 
@@ -70,6 +71,7 @@ export const SETTINGS_TABS = [
   // (the wheel, the pedals, joysticks and button boxes, and openOMSI's settings round them)
   { id: 'controllers', label: 'Controllers', cols: [{ title: 'Game controllers', rows: [{ type: 'custom', id: 'hub-controllers', view: () => html`<${ControllersPanel} />` }] }] },
   { id: 'updates', label: 'Updates', cols: [{ title: 'Updates', rows: [{ type: 'custom', id: 'hub-update', view: () => html`<${UpdateRow} />` }] }] },
+  { id: 'import-saves', label: 'Import saves', cols: [{ title: 'Import Omsi-Hub saves', rows: [{ type: 'custom', id: 'hub-import-saves', view: () => html`<${ImportSavesPanel} />` }] }] },
   // (the bus models' categories and regions, for every company: what the dealer, the market and
   // the shop of the bus company go by, `company/vehicles.js`)
   { id: 'vehicles', label: 'Vehicles', cols: [{ title: 'Bus categories and regions', rows: [{ type: 'custom', id: 'hub-vehicles', view: () => html`<${Vehicles} />` }] }] },

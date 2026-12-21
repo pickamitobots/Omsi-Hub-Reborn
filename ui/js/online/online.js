@@ -527,7 +527,7 @@ export function Panel({ v, tab, inline }) {
         ${!inline && html`<button type="button" class="ol-icon-btn" title=${tr('Close')} onClick=${closePanel}><${Icon} name="close" size=${17} /></button>`}
       </header>
       <nav class="ol-tabs">${tabs.map(([id, icon, label]) => html`<button type="button" id=${'ol-tab-' + id} class=${'ol-tab' + (now === id ? ' on' : '')} onClick=${() => pick(id)}><${Icon} name=${icon} size=${15} />${tr(label)}${id === 'friends' && v?.badge > 0 && html`<span class="ol-badge in">${v.badge}</span>`}</button>`)}</nav>
-      <div class="ol-body">${!v ? html`<p class="ol-text">…</p>` : v.account_of ? html`<${OtherDriver} v=${v} />` : now === 'friends' ? html`<${Friends} v=${v} />` : v.mode === 'in' ? html`<${Profile} v=${v} />` : html`<${SignedOut} v=${v} />`}</div>
+      <div class="ol-body">${!v ? html`<p class="ol-text">…</p>` : v.services_available === false ? html`<h3>${tr('Playing without an account')}</h3><p class="ol-text">${tr('Reborn account services are not configured. Play locally without an account.')}</p>` : v.account_of ? html`<${OtherDriver} v=${v} />` : now === 'friends' ? html`<${Friends} v=${v} />` : v.mode === 'in' ? html`<${Profile} v=${v} />` : html`<${SignedOut} v=${v} />`}</div>
     </div>`;
   if (inline) return box;
   return html`<div class="ol-overlay" onMouseDown=${(e) => e.target === e.currentTarget && closePanel()}>${box}</div>`;

@@ -345,6 +345,11 @@ pub fn list() -> Vec<String> {
     if let Some(d) = chosen() {
         add(&d);
     }
+    if let Some(profiles) = Settings::load().other.get("imported_profiles").and_then(Value::as_array) {
+        for name in profiles.iter().filter_map(Value::as_str) {
+            add(name);
+        }
+    }
     names.retain(|n| !book.is_hidden(n));
     names.sort_by_key(|n| n.to_lowercase());
     names

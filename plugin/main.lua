@@ -22,7 +22,7 @@
 --                         the game to Omsi-Hub's companion server by UDP)
 -- A game without the file functions gets the handshake and the reports in its log instead.
 
-local VERSION = "1.18.1"
+local VERSION = "1.18.5"
 local BRIDGE = 1
 local PANEL = "omsihub"
 
@@ -205,7 +205,8 @@ local SIGN_ON = false
 signon.setup(tr, SIGN_ON and company_duty() and assignment or nil)
 -- (the on-time card: punctuality, headway, connections, diversions - `ontime.lua`, its own)
 local ontime = require("ontime")
-local fleet = require("fleet")
+local external_fleet = assignment and type(assignment.reborn_external_company) == "string" and assignment.reborn_external_company ~= ""
+local fleet = require(external_fleet and "reborn_fleet" or "fleet")
 ontime.setup(tr, assignment, has)
 
 -- the duty strip, the handover notes and the walk-around of a company's duty (duty_strip.lua):
@@ -278,7 +279,7 @@ end
 -- a bus taken over halfway along its trip (the assignment's `take_over`: takeover.lua) - the
 -- AI's bus of the tour, where it is
 local takeover = require("takeover")
-takeover.setup(assignment, function(text, title, icon) say(tr(text), tr(title), icon, 8) end)
+takeover.setup(assignment, function(text, title, icon) say(tr(text), tr(title), icon, 8) end, external_fleet and fleet.translate or nil)
 
 local function start_duty()
   if not (assignment and has["duty.start"]) or duty_now() or start.busy() then return end
@@ -681,16 +682,16 @@ omsi.every(2, function()
 end)
 -- (in a company's duty only the company's own buses on the road, where its fleet map has them;
 -- not held back while the game loads: the other buses are kept off before they are seen)
-fleet.setup(has)
+fleet.setup(has, assignment)
 omsi.every(1, function()
   -- (the tour whose bus the player took over: the AI's no more)
   local line, tour = takeover.taken()
   if line then fleet.keep_off(line, tour) end
-  fleet.tick(1, company_duty())
+  if not external_fleet or calm() then fleet.tick(1, company_duty()) end
 end)
 -- (the game's traffic for the fleet map: whatever the player drives)
 local traffic = require("traffic")
-traffic.setup(has)
+traffic.setup(has, external_fleet and fleet.translate or nil)
 omsi.every(1, function() if calm() then traffic.tick(1, now(), clock()) end end)
 omsi.every(5, live_notices)
 omsi.every(1, companion.alive)

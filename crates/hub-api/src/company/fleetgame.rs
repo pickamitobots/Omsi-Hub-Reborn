@@ -21,7 +21,7 @@ use hub_core::company::clock as ck;
 use hub_core::company::control as ctl;
 use hub_core::company::day::Plan;
 use hub_core::company::lateness::{self as lt, Model};
-use hub_core::company::plan::{self as cp, PLAYER};
+use hub_core::company::plan::PLAYER;
 use hub_core::company::Company;
 use hub_game::bridge::{self, Fleet, FleetTrip};
 use std::collections::{HashMap, HashSet};
@@ -43,6 +43,14 @@ type Runs<'a> = HashMap<(String, i32), Vec<(&'a str, &'a str, f64)>>;
 struct State {
     last: Option<Instant>,
     model: Kept,
+}
+
+// Keep the plan independently of the first engine's plugin directory. A fallback engine
+// needs the same plan before it loads its timetable.
+static PENDING: Mutex<Option<Fleet>> = Mutex::new(None);
+
+pub(crate) fn take_pending() -> Option<Fleet> {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 fn state() -> &'static Mutex<State> {
@@ -87,19 +95,32 @@ pub fn trips_of(plan: &Plan, lines: &[core::LineInfo], model: &Model, skip: Opti
             continue;
         }
         for (j, x) in tp.tour.trips.iter().enumerate() {
+            let Some(duty) = tp.duties.iter().find(|d| d.start <= j && j < d.end && d.driver.is_some() && d.dropped_before.is_none_or(|t| x.dep >= t)) else { continue };
             let Some(tours) = runs.get(&(x.name.trim().to_lowercase(), x.whole_dep())) else { continue };
             // (the tour the game knows the trip by: the one it came from, else the block's own)
             let tour = if x.origin.trim().is_empty() { tp.tour.tour.trim() } else { x.origin.trim() };
             let line = tp.tour.line_of(x);
-            let Some(&(line, tour, departure)) = tours.iter().find(|r| same(r.0, line) && same(r.1, tour)).or_else(|| tours.iter().find(|r| same(r.1, tour))).or(tours.first()) else { continue };
+            let Some(&(line, tour, departure)) = tours.iter().find(|r| same(r.0, line) && same(r.1, tour)) else { continue };
             if !seen.insert((line.to_lowercase(), tour.to_lowercase(), departure.round() as i64)) {
                 continue;
             }
             let late = model.get(ti).and_then(|r| r.get(j)).and_then(|t| t.as_ref()).map_or(0.0, |t| t.dep * 60.0);
-            out.push(FleetTrip { line: line.to_string(), tour: tour.to_string(), departure: Some(departure), delay: late.round() });
+            out.push(FleetTrip { line: line.to_string(), tour: tour.to_string(), departure: Some(departure), delay: late.round(), vehicle_id: tp.bus, driver_id: duty.driver, ..Default::default() });
         }
     }
     out
+}
+
+fn vehicle_details(c: &Company, mut trips: Vec<FleetTrip>) -> Vec<FleetTrip> {
+    for t in &mut trips {
+        if let Some(v) = t.vehicle_id.and_then(|id| c.vehicle(id)) {
+            t.bus = v.bus.clone();
+            t.paint = v.house_livery.clone().unwrap_or_else(|| v.livery.clone());
+            t.number = v.number.clone();
+            t.plate = v.plate.clone();
+        }
+    }
+    trips
 }
 
 /// The day's delays at the company clock's minute (kept in `model` until the minute, the plan or
@@ -118,8 +139,8 @@ fn model_of<'a>(s: &Session, c: &Company, plan: &Plan, model: &'a mut Kept) -> &
 fn today(s: &Session, model: &mut Kept, skip: Option<(&str, &str)>, keep: bool) -> Option<Fleet> {
     let c = s.company.as_ref()?;
     let (plan, lines) = (s.plan.as_ref()?, s.map_lines()?);
-    let trips = trips_of(plan, lines, model_of(s, c, plan, model), skip, keep);
-    Some(Fleet { at: real_now(), company: c.id.clone(), map: c.map.clone(), date: c.date.clone(), trips })
+    let trips = vehicle_details(c, trips_of(plan, lines, model_of(s, c, plan, model), skip, keep));
+    Some(Fleet { at: real_now(), company: c.id.clone(), map: c.map.clone(), date: c.date.clone(), trips, exact: false })
 }
 
 /// The company's buses for the game of a company's duty about to start (`date` the duty's day,
@@ -127,7 +148,6 @@ fn today(s: &Session, model: &mut Kept, skip: Option<(&str, &str)>, keep: bool) 
 /// its timetable. A later day's duty: that day's plan, its tours as the game knows them, on time.
 /// `keep`: the drive takes the bus of `skip` over from the game's AI.
 pub fn for_drive(s: &mut Session, date: &str, skip: (&str, &str), keep: bool) {
-    let Some(dir) = crate::addon::game_plugin_dir() else { return };
     let fleet = match s.company.as_ref() {
         Some(c) if c.date == date => {
             let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
@@ -137,9 +157,11 @@ pub fn for_drive(s: &mut Session, date: &str, skip: (&str, &str), keep: bool) {
         Some(_) => later(s, date, skip, keep),
         None => None,
     };
+    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = fleet;
+    let Some(dir) = crate::addon::game_plugin_dir() else { return };
     // (written afresh: the drive's own, however like the last)
     let _ = bridge::clear_fleet(&dir);
-    let written = fleet.map(|f| bridge::write_fleet(&dir, &f).map(|_| f.trips.len()));
+    let written = PENDING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|f| bridge::write_fleet(&dir, f).map(|_| f.trips.len()));
     match written {
         Some(Ok(n)) => core::log_to_file(&format!("company: {n} trips of the company's buses for the game's AI ({})", dir.display())),
         Some(Err(e)) => core::log_to_file(&format!("company: the company's buses for the game: {e}")),
@@ -155,14 +177,9 @@ fn later(s: &mut Session, date: &str, skip: (&str, &str), keep: bool) -> Option<
         Err(_) => return None,
     };
     let c = s.company.as_ref()?;
-    let live = cp::live_plan(c, &dp);
-    let trips = live
-        .tours
-        .iter()
-        .filter(|t| !t.dropped && (keep || !(same(&t.line, skip.0) && same(&t.tour, skip.1))))
-        .map(|t| FleetTrip { line: t.line.clone(), tour: t.tour.clone(), departure: None, delay: 0.0 })
-        .collect();
-    Some(Fleet { at: real_now(), company: c.id.clone(), map: c.map.clone(), date: date.to_string(), trips })
+    let lines = super::lines_of(s, date)?;
+    let trips = vehicle_details(c, trips_of(&dp.to_plan(), &lines, &Vec::new(), Some(skip), keep));
+    Some(Fleet { at: real_now(), company: c.id.clone(), map: c.map.clone(), date: date.to_string(), trips, exact: false })
 }
 
 /// The bridge's loop while the game runs (`drive::look`): the company's buses of today worked
@@ -186,7 +203,10 @@ pub fn refresh() {
         (Some((_, a)), Some(was)) => with(|s| {
             let c = s.company.as_ref()?;
             (c.id == was.company && c.id == a.company_id && c.date == was.date).then_some(())?;
-            today(s, &mut model, Some((&a.line, &a.tour)), a.take_over)
+            today(s, &mut model, Some((&a.line, &a.tour)), a.take_over).map(|mut f| {
+                crate::fleet_overlay::keep_bindings(&mut f, was);
+                f
+            })
         }),
         _ => None,
     };
@@ -211,7 +231,13 @@ mod tests {
     }
 
     fn block(tour: &str, trips: Vec<PlannedTrip>, bus: Option<u32>) -> TourPlan {
-        TourPlan { tour: TourOfDay { line: "5".into(), number: "5".into(), tour: tour.into(), trips, ..Default::default() }, bus, duties: vec![DutyPlan::default()], ..Default::default() }
+        let end = trips.len();
+        TourPlan {
+            tour: TourOfDay { line: "5".into(), number: "5".into(), tour: tour.into(), trips, ..Default::default() },
+            bus,
+            duties: vec![DutyPlan { start: 0, end, driver: Some(11), ..Default::default() }],
+            ..Default::default()
+        }
     }
 
     fn lines() -> Vec<core::LineInfo> {
@@ -240,6 +266,8 @@ mod tests {
                 block("1", vec![trip("5 Bf-Markt", 360, "1"), trip("5 Bf-Markt", 375, "2"), trip("Depot-Bf", 400, "")], Some(1)),
                 // dropped today: no bus
                 block("3", vec![trip("5 Bf-Markt", 420, "3")], None),
+                // a bus without a driver must not be spawned
+                TourPlan { duties: vec![DutyPlan { start: 0, end: 1, ..Default::default() }], ..block("3", vec![trip("5 Bf-Markt", 420, "3")], Some(3)) },
                 mine,
             ],
         };
