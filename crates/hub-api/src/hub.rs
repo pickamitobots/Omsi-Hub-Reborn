@@ -105,18 +105,25 @@ pub fn check_openomsi(folder: &str) -> Value {
     match hub_game::check_folder_probing(Path::new(folder), &hub_core::paths::home_dir(), &cache) {
         Err(problem) => json!({ "ok": false, "problem": problem, "text": problem.text() }),
         Ok(c) => {
+            // Only our staged game gets the fork exception. The normal version and plugin
+            // compatibility checks still apply; an arbitrary old installation remains refused.
+            let bundled = hub_core::paths::bundled_runtime()
+                .and_then(|runtime| std::fs::canonicalize(runtime).ok())
+                .zip(std::fs::canonicalize(folder).ok())
+                .is_some_and(|(runtime, chosen)| runtime == chosen);
             let too_old = c.install.version.as_ref().is_some_and(|v| *v < hub_game::compat::FIRST_SUPPORTED);
             let ok = c.compat.level != Level::Unsupported;
             let (say, vars) = if too_old {
                 let version = c.install.version.as_ref().map(|v| v.to_string()).unwrap_or_default();
                 ("This openOMSI is %{version}: Omsi-Hub needs %{needs} or newer. Update openOMSI.".to_string(), json!({ "version": version, "needs": hub_game::compat::FIRST_SUPPORTED.to_string() }))
-            } else if c.install.omsihub_build {
+            } else if c.install.omsihub_build && !bundled {
                 ("This is the old Omsi-Hub's own game: choose the folder of the official openOMSI".to_string(), json!({}))
             } else {
                 (c.compat.notes.first().cloned().unwrap_or_default(), json!({}))
             };
             json!({
-                "ok": ok && !c.install.omsihub_build,
+                "ok": ok && (bundled || !c.install.omsihub_build),
+                "bundled": bundled,
                 "too_old": too_old,
                 "text": filled(&say, &vars),
                 "say": say,
@@ -169,11 +176,21 @@ fn suggest() -> Value {
     // (the openOMSI openOMSI's own launcher plays first: its mods are the player's)
     let played = hub_core::paths::launcher_openomsi(&home);
     let others = hub_game::find::openomsi_candidates(&home, omsi2.first().map(Path::new)).into_iter().filter(|p| Some(p) != played.as_ref());
-    let openomsi: Vec<String> = played.clone().into_iter().chain(others).map(|p| p.to_string_lossy().into_owned()).collect();
-    json!({ "openomsi": openomsi, "omsi2": omsi2 })
+    let bundled = hub_core::paths::bundled_runtime();
+    let mut openomsi: Vec<String> = Vec::new();
+    for path in bundled.iter().cloned().chain(played.clone()).chain(others) {
+        let path = path.to_string_lossy().into_owned();
+        if !openomsi.contains(&path) {
+            openomsi.push(path);
+        }
+    }
+    json!({ "openomsi": openomsi, "omsi2": omsi2, "bundled": bundled.map(|p| p.to_string_lossy().into_owned()) })
 }
 
 fn setup_save(openomsi: &str, omsi2: &str, language: Option<String>) -> Answer {
+    // Packaged Reborn always saves the runtime it actually launches.
+    let bundled = hub_core::paths::bundled_runtime().map(|p| p.to_string_lossy().into_owned());
+    let openomsi = bundled.as_deref().unwrap_or(openomsi);
     let o = check_openomsi(openomsi);
     if o["ok"] != true {
         return Err(o["text"].as_str().unwrap_or("openOMSI was not found").to_string());
