@@ -267,7 +267,7 @@ fn the_game_s_traffic_reaches_the_fleet_map() {
 /// The company's buses Omsi-Hub wrote for a company's duty (`data/fleet.json`).
 fn fleet(dir: &std::path::Path, map: &str) {
     let trip = |tour: &str, departure: Option<f64>, delay: f64| bridge::FleetTrip { line: "5".into(), tour: tour.into(), departure, delay, ..Default::default() };
-    let f = bridge::Fleet { at: 1.0, company: "c1".into(), map: map.into(), date: "2026-10-26".into(), trips: vec![trip("1", Some(28_800.0), 120.0), trip("2", None, 0.0)] };
+    let f = bridge::Fleet { exact: false, at: 1.0, company: "c1".into(), map: map.into(), date: "2026-10-26".into(), trips: vec![trip("1", Some(28_800.0), 120.0), trip("2", None, 0.0)] };
     bridge::write_fleet(dir, &f).unwrap();
 }
 

@@ -178,7 +178,6 @@ pub fn start(d: &Duty, p: &dyn Platform) -> Answer {
     let fleet = crate::company::fleetgame::take_pending();
     let data = hub_core::data_dir();
     let spec = launch_spec(d, Path::new(&s.omsi2_folder));
-    let args = spec.args().map_err(|e| e.to_string())?;
     let mut errors = Vec::new();
     let mut tried_own = false;
     for (folder, own) in folders {
@@ -200,6 +199,10 @@ pub fn start(d: &Duty, p: &dyn Platform) -> Answer {
             continue;
         }
         hub_core::paths::set_running_folder(Some(folder.clone()));
+        let mut attempt = spec.clone();
+        let mut overlay = None;
+        let mut fleet_warnings = Vec::new();
+        let content = checked.install.plugins_dir.parent().unwrap_or(&folder);
         let plugin = crate::addon::ready(&checked.install.plugins_dir);
         let assignment = plugin.as_deref().and_then(|dir| match crate::addon::give_for(dir, d, &data, company.as_ref(), !own) {
             Ok(a) => Some(a),
@@ -214,16 +217,46 @@ pub fn start(d: &Duty, p: &dyn Platform) -> Answer {
         }) {
             hub_core::log_line(&done);
         }
-        if let Some(dir) = plugin.as_deref() {
-            let _ = hub_game::bridge::clear_reborn_fleet_session(dir);
-            let intended = fleet.as_ref().filter(|f| company.as_ref().is_some_and(|c| c.company_id == f.company) && assignment.as_ref().is_some_and(|a| !a.company.trim().is_empty()));
-            let result = if let Some(f) = intended { hub_game::bridge::write_fleet(dir, f).map(|_| ()) } else { hub_game::bridge::clear_fleet(dir) };
-            if let Err(e) = result {
-                hub_core::log_line(&format!("drive: company fleet: {e}"));
+        let mut intended = fleet.as_ref().filter(|f| company.as_ref().is_some_and(|c| c.company_id == f.company) && assignment.as_ref().is_some_and(|a| !a.company.trim().is_empty())).cloned();
+        if !own && fleet.is_some() && company.is_some() {
+            let prepared = (|| {
+                let a = assignment.as_ref().filter(|a| !a.reborn_external_company.is_empty()).ok_or("The Reborn fleet plugin could not be installed or its assignment could not be written")?;
+                let f = intended.as_ref().ok_or("The company fleet is missing from this duty")?;
+                if checked.install.version.as_ref().is_none_or(|v| *v < hub_game::version::GameVersion::new(0, 3, 62)) {
+                    return Err("The exact company fleet requires openOMSI 0.3.62 or newer".to_string());
+                }
+                let mut bases = vec![content.to_path_buf()];
+                bases.extend(hub_core::paths::archive_bases(content));
+                let vfs = hub_omsi::vfs::Vfs::layered(bases, PathBuf::from(&s.omsi2_folder));
+                crate::fleet_overlay::prepare(&data, &vfs, f, d.hof.as_deref().unwrap_or(""), a.issued)
+            })();
+            match prepared {
+                Ok((guard, f, archive, warnings)) => {
+                    overlay = Some(guard);
+                    intended = Some(f);
+                    fleet_warnings = warnings;
+                    attempt.content_zips.push(archive);
+                }
+                Err(e) => {
+                    hub_core::paths::set_running_folder(None);
+                    return Err(e);
+                }
             }
         }
+        if let Some(dir) = plugin.as_deref() {
+            let _ = hub_game::bridge::clear_reborn_fleet_session(dir);
+            let result = if let Some(f) = intended.as_ref() { hub_game::bridge::write_fleet(dir, f).map(|_| ()) } else { hub_game::bridge::clear_fleet(dir) };
+            if let Err(e) = result {
+                hub_core::log_line(&format!("drive: company fleet: {e}"));
+                if overlay.is_some() {
+                    hub_core::paths::set_running_folder(None);
+                    return Err(format!("Cannot write the exact company fleet: {e}"));
+                }
+            }
+        }
+        let args = attempt.args().map_err(|e| e.to_string())?;
         let external_fleet = plugin.as_ref().zip(assignment.as_ref()).filter(|(_, a)| !a.reborn_external_company.is_empty()).map(|(dir, a)| (dir.clone(), a.reborn_external_company.clone(), a.issued));
-        let mut g = match process::start(&checked.install.exe, &spec) {
+        let mut g = match process::start(&checked.install.exe, &attempt) {
             Ok(g) => g,
             Err(process::StartError::Blocked) => {
                 // Never try to work around an operating system's execution policy.
@@ -258,9 +291,9 @@ pub fn start(d: &Duty, p: &dyn Platform) -> Answer {
         drop(game);
         crate::live::began(d, assignment.as_ref(), plugin.as_deref());
         let mode = crate::live::mode_of(d, assignment.as_ref());
-        p.emit("game-started", json!({ "pid": pid, "mode": mode, "engine": label, "fallback": fallback, "startup_errors": errors }));
-        watch(p.emitter(), external_fleet);
-        return Ok(json!({ "started": true, "pid": pid, "issued": issued, "mode": mode, "engine": label, "fallback": fallback, "startup_errors": errors }));
+        p.emit("game-started", json!({ "pid": pid, "mode": mode, "engine": label, "fallback": fallback, "startup_errors": errors, "fleet_warnings": fleet_warnings }));
+        watch(p.emitter(), external_fleet, overlay);
+        return Ok(json!({ "started": true, "pid": pid, "issued": issued, "mode": mode, "engine": label, "fallback": fallback, "startup_errors": errors, "fleet_warnings": fleet_warnings }));
     }
     hub_core::paths::set_running_folder(None);
     Err(format!("No game could start: {}", errors.join("; ")))
@@ -283,7 +316,7 @@ pub fn poll_once() -> Value {
 
 /// Watch the game on a thread of its own until it ends: the bridge every [`EVERY`], and once
 /// more at the end; then tell the page.
-fn watch(emit: Option<crate::Emitter>, external_fleet: Option<(PathBuf, String, u64)>) {
+fn watch(emit: Option<crate::Emitter>, external_fleet: Option<(PathBuf, String, u64)>, mut overlay: Option<crate::fleet_overlay::Overlay>) {
     WATCHING.store(true, std::sync::atomic::Ordering::SeqCst);
     std::thread::spawn(move || {
         // (the company's words on this thread in the player's language)
@@ -314,6 +347,7 @@ fn watch(emit: Option<crate::Emitter>, external_fleet: Option<(PathBuf, String, 
                     if let Some((dir, _, _)) = &external_fleet {
                         let _ = hub_game::bridge::clear_reborn_fleet_session(dir);
                     }
+                    drop(overlay.take());
                     hub_core::paths::set_running_folder(None);
                     WATCHING.store(false, std::sync::atomic::Ordering::SeqCst);
                     return;
@@ -332,6 +366,7 @@ fn watch(emit: Option<crate::Emitter>, external_fleet: Option<(PathBuf, String, 
                 // (what the player drove of a company's duty and what the AI drives of it now:
                 // the game's reports decide, `company::game_ended`)
                 crate::company::game_ended(ended.code);
+                drop(overlay.take());
                 hub_core::paths::set_running_folder(None);
                 WATCHING.store(false, std::sync::atomic::Ordering::SeqCst);
                 hub_core::log_line(&format!("drive: openOMSI ended ({:?}) after {:.0} s; {} reports, {} trips booked", ended.code, ended.seconds, booked.reports, booked.trips));

@@ -140,7 +140,7 @@ fn today(s: &Session, model: &mut Kept, skip: Option<(&str, &str)>, keep: bool) 
     let c = s.company.as_ref()?;
     let (plan, lines) = (s.plan.as_ref()?, s.map_lines()?);
     let trips = vehicle_details(c, trips_of(plan, lines, model_of(s, c, plan, model), skip, keep));
-    Some(Fleet { at: real_now(), company: c.id.clone(), map: c.map.clone(), date: c.date.clone(), trips })
+    Some(Fleet { at: real_now(), company: c.id.clone(), map: c.map.clone(), date: c.date.clone(), trips, exact: false })
 }
 
 /// The company's buses for the game of a company's duty about to start (`date` the duty's day,
@@ -179,7 +179,7 @@ fn later(s: &mut Session, date: &str, skip: (&str, &str), keep: bool) -> Option<
     let c = s.company.as_ref()?;
     let lines = super::lines_of(s, date)?;
     let trips = vehicle_details(c, trips_of(&dp.to_plan(), &lines, &Vec::new(), Some(skip), keep));
-    Some(Fleet { at: real_now(), company: c.id.clone(), map: c.map.clone(), date: date.to_string(), trips })
+    Some(Fleet { at: real_now(), company: c.id.clone(), map: c.map.clone(), date: date.to_string(), trips, exact: false })
 }
 
 /// The bridge's loop while the game runs (`drive::look`): the company's buses of today worked
@@ -203,7 +203,10 @@ pub fn refresh() {
         (Some((_, a)), Some(was)) => with(|s| {
             let c = s.company.as_ref()?;
             (c.id == was.company && c.id == a.company_id && c.date == was.date).then_some(())?;
-            today(s, &mut model, Some((&a.line, &a.tour)), a.take_over)
+            today(s, &mut model, Some((&a.line, &a.tour)), a.take_over).map(|mut f| {
+                crate::fleet_overlay::keep_bindings(&mut f, was);
+                f
+            })
         }),
         _ => None,
     };

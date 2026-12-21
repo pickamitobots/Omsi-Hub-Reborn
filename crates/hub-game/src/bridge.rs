@@ -735,6 +735,8 @@ pub struct Fleet {
     pub map: String,
     pub date: String,
     pub trips: Vec<FleetTrip>,
+    /// External openOMSI's generated, single-vehicle timetable groups are mounted.
+    pub exact: bool,
 }
 
 /// A trip of the timetable a bus of the company runs: the timetable's line and tour, the time
@@ -754,6 +756,14 @@ pub struct FleetTrip {
     pub paint: String,
     pub number: String,
     pub plate: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ai_line: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ai_tour: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_trip: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_trip: Option<u32>,
 }
 
 /// The company's buses for the game (written only when they changed, the time it was worked
@@ -1036,6 +1046,7 @@ mod tests {
             company: "c1".into(),
             map: "maps/Grundorf/global.cfg".into(),
             date: "2026-10-26".into(),
+            exact: false,
             trips: vec![FleetTrip { line: "1".into(), tour: "2".into(), departure: Some(36_000.0), delay: 120.0, ..Default::default() }],
         };
         assert!(write_fleet(&d, &f).unwrap());

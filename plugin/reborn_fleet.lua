@@ -1,11 +1,13 @@
 -- Reborn's fallback for official openOMSI. Never used by the bundled engine or
 -- an ordinary free drive. The launcher owns the roster; the game owns AI routing.
 local M = {}
-local EVERY, DAY, NEAR, WINDOW = 5, 86400, 45, 120
+local EVERY, DAY, NEAR, WINDOW = 2, 86400, 45, 120
 local company, issued, enabled, off_key
 local wait, elapsed = 0, 0
 local spawned, observed, retry = {}, {}, {}
 local reported = {}
+local exact, translations, by_departure = false, {}, {}
+local resolve
 
 local function safe(f, ...)
   if type(f) ~= "function" then return nil end
@@ -63,16 +65,34 @@ function M.setup(_, assignment)
     and type(omsi.timetable.tour) == "function" and type(omsi.timetable.buses) == "function"
     and type(omsi.traffic.spawn_on_trip) == "function" and type(omsi.traffic.remove) == "function"
   if not enabled then log_once("api", "The installed openOMSI has no fleet spawn API; leaving its normal traffic alone.") end
+  if enabled then
+    local f = file("fleet.json")
+    if f and f.company == company and f.exact == true and type(f.trips) == "table" then resolve(f) end
+  end
 end
 
 -- Resolve exact scheduled departure to the stock game's 1-based trip number.
 -- Do not substitute another line/tour when a custom roster has no game timetable entry.
-local function resolve(f)
+resolve = function(f)
   local plan, by_tour, complete = {}, {}, true
+  exact, translations, by_departure = f.exact == true, {}, {}
   for _, row in ipairs(f.trips) do
     if type(row) ~= "table" or type(row.line) ~= "string" or type(row.tour) ~= "string" then return nil end
     local k = tour_key(row.line, row.tour)
     if k ~= off_key then
+      if exact then
+        if type(row.ai_line) == "string" and row.ai_line ~= "" and type(row.ai_tour) == "string" and row.ai_tour ~= ""
+          and type(row.ai_trip) == "number" and type(row.departure) == "number" then
+          local tk = tour_key(row.ai_line, row.ai_tour)
+          local key = tk .. "|" .. tostring(math.floor(row.ai_trip))
+          plan[key] = { key = key, tour_key = tk, line = row.ai_line, tour = row.ai_tour,
+            number = row.ai_trip, departure = row.departure, delay = tonumber(row.delay) or 0 }
+          translations[key] = { row.line, row.tour, row.source_trip }
+          by_departure[norm(row.ai_tour) .. "|" .. tostring(math.floor(row.departure + 0.5))] = key
+        else
+          log_once("binding:" .. k, "Roster changed: restart the duty to apply the new vehicle assignment for " .. row.line .. "/" .. row.tour)
+        end
+      else
       if by_tour[k] == nil then by_tour[k] = safe(omsi.timetable.tour, row.line, row.tour) or false end
       local t = by_tour[k]
       local matched = false
@@ -88,12 +108,25 @@ local function resolve(f)
         end
       end
       if not matched then complete = false; log_once("missing:" .. k, "Cannot resolve timetable trip " .. row.line .. "/" .. row.tour) end
+      end
     end
   end
   return plan, complete
 end
 
+function M.translate(line, tour, trip, departure)
+  if not exact then return line, tour, trip end
+  local key = type(departure) == "number" and by_departure[norm(tour) .. "|" .. tostring(math.floor(departure + 0.5))]
+  local row = key and translations[key]
+  if row then return row[1], row[2], row[3] end
+  return nil
+end
+
 local function bus_trip(b, plan)
+  if exact then
+    local key = type(b.departure) == "number" and by_departure[norm(b.tour) .. "|" .. tostring(math.floor(b.departure + 0.5))]
+    return key and plan[key] and key or nil
+  end
   local k = tour_key(b.line, b.tour)
   local own = spawned[b.id]
   if own and plan[own] and plan[own].tour_key == k and tonumber(b.trip) == plan[own].number then return own end
@@ -133,6 +166,7 @@ function M.tick(seconds, is_company)
   local present = {}
   -- Prefer the bus already spawned by this module when both it and the stock scheduler
   -- produce the same trip. Never remove road cars, or unrelated vehicles from traffic.list.
+  local removed = 0
   for _, b in ipairs(buses) do
     if type(b) == "table" and b.id ~= nil then
       local k = bus_trip(b, plan)
@@ -145,7 +179,10 @@ function M.tick(seconds, is_company)
   for _, b in ipairs(buses) do
     if type(b) == "table" and b.id ~= nil then
       local k = bus_trip(b, plan)
-      if (k and present[k] ~= b.id) or (not k and complete) then safe(omsi.traffic.remove, b.id) end
+      if ((k and present[k] ~= b.id) or (not k and complete)) and removed < 4 then
+        safe(omsi.traffic.remove, b.id)
+        removed = removed + 1
+      end
     end
   end
   local due = {}
@@ -157,7 +194,7 @@ function M.tick(seconds, is_company)
       and elapsed >= (retry[k] or 0) then due[#due + 1] = t end
   end
   table.sort(due, function(a, b) return a.departure < b.departure end)
-  for i = 1, math.min(2, #due) do
+  for i = 1, math.min(exact and 1 or 2, #due) do
     local t = due[i]
     retry[t.key] = elapsed + 10
     local id, reason = safe(omsi.traffic.spawn_on_trip, t.line, t.tour, t.number)

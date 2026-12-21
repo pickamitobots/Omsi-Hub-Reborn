@@ -56,4 +56,18 @@ p.tick(1,true); assert(#c==0 and #r==0, "unresolved timetable does not suppress 
 
 local p,c,r = scenario(function(i) i.clock=28805 end)
 p.tick(1,true); assert(#c==0, "never starts a trip before it is due")
+
+local p,c,r,native = scenario(function(i,s,f,o)
+  f.exact=true
+  f.trips[1].ai_line="rb_ai_42_0"; f.trips[1].ai_tour="rb42_0_1"; f.trips[1].ai_trip=1; f.trips[1].source_trip=3
+  f.trips[2].ai_line="rb_ai_42_1"; f.trips[2].ai_tour="rb42_1_1"; f.trips[2].ai_trip=1; f.trips[2].source_trip=2
+  o.timetable.tour=function() error("exact mode must not fetch large timetable") end
+end)
+native({{id=45,line="5",tour="rb42_0_1",trip="5 Markt-Bf",departure=28800,number="0031"},
+  {id=46,line="5",tour="1",trip="5 Markt-Bf",departure=28800}})
+p.tick(1,true)
+assert(#c==0 and #r==1 and r[1]==46, "keep exact depot bus, remove the original stock bus")
+local line,tour,trip=p.translate("5","rb42_0_1","5 Markt-Bf",28800)
+assert(line=="5" and tour=="1" and trip==3)
+assert(p.translate("5","1","5 Markt-Bf",28800)==nil)
 print("Reborn fleet Lua smoke tests passed")

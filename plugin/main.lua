@@ -22,7 +22,7 @@
 --                         the game to Omsi-Hub's companion server by UDP)
 -- A game without the file functions gets the handshake and the reports in its log instead.
 
-local VERSION = "1.18.2"
+local VERSION = "1.18.3"
 local BRIDGE = 1
 local PANEL = "omsihub"
 
@@ -279,7 +279,7 @@ end
 -- a bus taken over halfway along its trip (the assignment's `take_over`: takeover.lua) - the
 -- AI's bus of the tour, where it is
 local takeover = require("takeover")
-takeover.setup(assignment, function(text, title, icon) say(tr(text), tr(title), icon, 8) end)
+takeover.setup(assignment, function(text, title, icon) say(tr(text), tr(title), icon, 8) end, external_fleet and fleet.translate or nil)
 
 local function start_duty()
   if not (assignment and has["duty.start"]) or duty_now() or start.busy() then return end
@@ -691,7 +691,7 @@ omsi.every(1, function()
 end)
 -- (the game's traffic for the fleet map: whatever the player drives)
 local traffic = require("traffic")
-traffic.setup(has)
+traffic.setup(has, external_fleet and fleet.translate or nil)
 omsi.every(1, function() if calm() then traffic.tick(1, now(), clock()) end end)
 omsi.every(5, live_notices)
 omsi.every(1, companion.alive)

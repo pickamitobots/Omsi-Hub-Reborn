@@ -50,6 +50,7 @@ sha2.workspace = true
 # (RosterFlow's duty cards: the company's logo picture read and packed into the PDF, `rosterflow/print.rs`)
 image.workspace = true
 flate2 = "1"
+zip = { version = "8.6", default-features = false, features = ["deflate"] }
 
 # A fake openOMSI for the drive's end-to-end test (`tests/drive.rs`): it writes the plugin's
 # files as the plugin in a real openOMSI would, then ends. Never shipped: the app links the library.
@@ -66,6 +67,3 @@ doc = false
 default = ["native"]
 native = ["hub-core/native", "dep:hub-online", "dep:ureq", "dep:omsi-cfg", "dep:omsi-model", "dep:omsi-o3d", "dep:omsi-sim", "dep:omsi-texture", "dep:omsi-vehicle", "dep:omsi-geometry", "dep:omsi-map", "dep:omsi-scenery", "dep:omsi-timetable", "dep:omsi-world", "dep:omsi-content", "dep:omsi-launcher-core", "dep:rayon", "dep:omsi-net", "dep:hub-livery", "dep:hub-companion", "dep:hub-firewall"]
 
-[dev-dependencies]
-# (the mods' tests: a mod packed as a .zip, as the installer reads it)
-zip = { version = "8.6", default-features = false, features = ["deflate"] }
