@@ -107,10 +107,8 @@ pub fn check_openomsi(folder: &str) -> Value {
         Ok(c) => {
             // Only our staged game gets the fork exception. The normal version and plugin
             // compatibility checks still apply; an arbitrary old installation remains refused.
-            let bundled = hub_core::paths::bundled_runtime()
-                .and_then(|runtime| std::fs::canonicalize(runtime).ok())
-                .zip(std::fs::canonicalize(folder).ok())
-                .is_some_and(|(runtime, chosen)| runtime == chosen);
+            let bundled =
+                hub_core::paths::bundled_runtime().and_then(|runtime| std::fs::canonicalize(runtime).ok()).zip(std::fs::canonicalize(folder).ok()).is_some_and(|(runtime, chosen)| runtime == chosen);
             let too_old = c.install.version.as_ref().is_some_and(|v| *v < hub_game::compat::FIRST_SUPPORTED);
             let ok = c.compat.level != Level::Unsupported;
             let (say, vars) = if too_old {
