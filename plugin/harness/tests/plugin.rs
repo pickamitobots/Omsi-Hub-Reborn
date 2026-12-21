@@ -266,7 +266,7 @@ fn the_game_s_traffic_reaches_the_fleet_map() {
 
 /// The company's buses Omsi-Hub wrote for a company's duty (`data/fleet.json`).
 fn fleet(dir: &std::path::Path, map: &str) {
-    let trip = |tour: &str, departure: Option<f64>, delay: f64| bridge::FleetTrip { line: "5".into(), tour: tour.into(), departure, delay };
+    let trip = |tour: &str, departure: Option<f64>, delay: f64| bridge::FleetTrip { line: "5".into(), tour: tour.into(), departure, delay, ..Default::default() };
     let f = bridge::Fleet { at: 1.0, company: "c1".into(), map: map.into(), date: "2026-10-26".into(), trips: vec![trip("1", Some(28_800.0), 120.0), trip("2", None, 0.0)] };
     bridge::write_fleet(dir, &f).unwrap();
 }
@@ -321,6 +321,76 @@ fn an_openomsi_without_set_ai_trips_takes_the_other_buses_off_the_road() {
     h.frame().unwrap();
     assert_eq!(h.state.borrow().removed, [2, 4, 5]);
     assert!(h.state.borrow().ai_trips.is_empty());
+}
+
+const MODERN_FLEET_API: &str = r#"
+  omsi.timetable.set_ai_trips = nil
+  local old_info = omsi.info
+  omsi.info = function() local v = old_info(); v.year = 2026; v.day = 299; v.map_path = 'maps/Grundorf/global.cfg'; return v end
+  omsi.timetable.tour = function(line, tour)
+    return {today=true, trips={{number=1, departure=tour=='1' and 28800 or 32400}}}
+  end
+  calls = {}
+  omsi.traffic.spawn_on_trip = function(line, tour, trip)
+    table.insert(calls, {line, tour, trip}); return 1001
+  end
+"#;
+
+#[test]
+fn reborn_external_fleet_starts_only_the_due_missing_trip_and_never_duplicates() {
+    let dir = installed("reborn-external");
+    let a = Assignment { reborn_external_company: "c1".into(), ..assignment() };
+    bridge::write_assignment(&dir, &a).unwrap();
+    bridge::write_reborn_fleet_session(&dir, "c1", a.issued).unwrap();
+    fleet(&dir, "maps/Grundorf/global.cfg");
+    let mut g = game();
+    g.clock = 28_940.0; // 20 seconds after the first trip's delayed departure
+    g.timetable_buses = vec![json!({"id":9,"line":"7","tour":"1","trip":1,"departure":28800})];
+    let mut h = Harness::load_with(&dir, g, MODERN_FLEET_API).unwrap();
+    h.frame().unwrap();
+    assert_eq!(h.lua.load("return #calls").eval::<usize>().unwrap(), 1);
+    assert!(h.lua.load("return calls[1][1]=='5' and calls[1][2]=='1' and calls[1][3]==1").eval::<bool>().unwrap());
+    assert_eq!(h.state.borrow().removed, [9]);
+    h.state.borrow_mut().timetable_buses = vec![json!({"id":1001,"line":"5","tour":"1","trip":1,"departure":28940}), json!({"id":12,"line":"5","tour":"1","trip":1,"departure":28800})];
+    for _ in 0..15 {
+        h.frame().unwrap();
+    }
+    assert_eq!(h.lua.load("return #calls").eval::<usize>().unwrap(), 1);
+    assert!(h.state.borrow().removed.contains(&12));
+    assert!(!h.state.borrow().removed.contains(&1001));
+    // The launcher has exited: the stale assignment no longer authorizes changes.
+    bridge::clear_reborn_fleet_session(&dir).unwrap();
+    h.state.borrow_mut().timetable_buses = vec![json!({"id":33,"line":"7","tour":"1","trip":1,"departure":28800})];
+    for _ in 0..6 {
+        h.frame().unwrap();
+    }
+    assert!(!h.state.borrow().removed.contains(&33));
+}
+
+#[test]
+fn reborn_external_fleet_leaves_wrong_map_company_or_date_and_own_engine_alone() {
+    for (tag, flag, map, session, date) in [
+        ("own", "", "maps/Grundorf/global.cfg", "c1", "2026-10-26"),
+        ("other-map", "c1", "maps/Spandau/global.cfg", "c1", "2026-10-26"),
+        ("no-session", "c1", "maps/Grundorf/global.cfg", "c2", "2026-10-26"),
+        ("other-day", "c1", "maps/Grundorf/global.cfg", "c1", "2026-10-27"),
+    ] {
+        let dir = installed(&format!("reborn-{tag}"));
+        let a = Assignment { reborn_external_company: flag.into(), ..assignment() };
+        bridge::write_assignment(&dir, &a).unwrap();
+        bridge::write_reborn_fleet_session(&dir, session, a.issued).unwrap();
+        fleet(&dir, map);
+        let mut f = bridge::read_fleet(&dir).unwrap();
+        f.date = date.into();
+        bridge::write_fleet(&dir, &f).unwrap();
+        let mut g = game();
+        g.clock = 28940.0;
+        let mut h = Harness::load_with(&dir, g, MODERN_FLEET_API).unwrap();
+        for _ in 0..6 {
+            h.frame().unwrap();
+        }
+        assert_eq!(h.lua.load("return #calls").eval::<usize>().unwrap(), 0, "{tag}");
+    }
 }
 
 #[test]

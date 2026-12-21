@@ -217,7 +217,7 @@ const answers = {
     return settings;
   },
   hub_migrate_skip: () => ((settings.migrated = true), keep(), { ok: true }),
-  hub_migrate_scan: () => ({ folder: OLD.folder, items: [], companies: OLD.companies.map((c) => c[0]), careers: OLD.careers, preview: OLD }),
+  hub_migrate_scan: (a) => ({ source: a.source || 'legacy', available: true, folder: OLD.folder, items: [], companies: OLD.companies.map((c) => c[0]), careers: OLD.careers, preview: OLD, conflicts: [] }),
   hub_migrate_import: () => ((settings.migrated = true), keep(), { imported: OLD.files, preview: OLD, settings }),
   hub_game_state: () => ({ running: false }),
   hub_log: () => null,

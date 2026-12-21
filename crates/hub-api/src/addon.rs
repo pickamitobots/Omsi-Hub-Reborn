@@ -337,12 +337,15 @@ fn write_personnel(drivers: serde_json::Map<String, Value>) -> Option<()> {
 /// keep what its reports are booked with. The assignment written.
 pub fn give(plugin_dir: &Path, d: &Duty, data: &Path) -> Result<Assignment, String> {
     let company = take_company(d);
-    give_for(plugin_dir, d, data, company.as_ref())
+    give_for(plugin_dir, d, data, company.as_ref(), false)
 }
 
 /// Reuse the same company part if the first engine could not start.
-pub(crate) fn give_for(plugin_dir: &Path, d: &Duty, data: &Path, company: Option<&CompanyPart>) -> Result<Assignment, String> {
-    let a = assignment_for(d, company, &Settings::load(), now());
+pub(crate) fn give_for(plugin_dir: &Path, d: &Duty, data: &Path, company: Option<&CompanyPart>, external: bool) -> Result<Assignment, String> {
+    let mut a = assignment_for(d, company, &Settings::load(), now());
+    if external && !a.duty.is_empty() {
+        a.reborn_external_company = company.map(|c| c.company_id.clone()).unwrap_or_default();
+    }
     bridge::write_assignment(plugin_dir, &a).map_err(|e| format!("the plugin's assignment: {e}"))?;
     // (the phone's duty card)
     #[cfg(feature = "native")]

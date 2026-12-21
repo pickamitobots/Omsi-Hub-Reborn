@@ -36,13 +36,21 @@ pub fn call(cmd: &str, args: &Value, p: &dyn Platform) -> Answer {
         "hub_setup_omsi2" => Ok(check_omsi2(&arg::<String>(args, "folder")?)),
         "hub_setup_save" => setup_save(&arg::<String>(args, "openomsi")?, &arg::<String>(args, "omsi2")?, arg::<Option<String>>(args, "language")?),
         "hub_migrate_scan" => {
-            let found = migrate::scan(&migrate::old_folder());
-            Ok(json!({ "folder": found.folder, "items": found.items, "companies": found.companies, "careers": found.careers, "preview": migrate::preview(&found) }))
+            let requested = arg::<Option<String>>(args, "source")?;
+            let (source, found) = migrate::source(requested.as_deref())?;
+            Ok(migration_info(source, &found))
         }
         "hub_migrate_import" => {
-            let found = migrate::scan(&migrate::old_folder());
-            let n = migrate::import(&found)?;
-            Ok(json!({ "imported": n, "preview": migrate::preview(&found), "settings": Settings::load() }))
+            if drive::watching() {
+                return Err("Close the running game before importing saves".into());
+            }
+            let requested = arg::<Option<String>>(args, "source")?;
+            let (_, found) = migrate::source(requested.as_deref())?;
+            if found.is_empty() {
+                return Err("No local Omsi-Hub saves found in this folder".into());
+            }
+            let done = migrate::import(&found)?;
+            Ok(json!({ "imported": done.copied.len(), "kept": done.kept.len(), "preview": migrate::preview(&found), "settings": Settings::load() }))
         }
         "hub_migrate_skip" => {
             let mut s = Settings::load();
@@ -159,13 +167,20 @@ fn filled(say: &str, vars: &Value) -> String {
 
 fn setup_state() -> Value {
     let s = Settings::load();
-    let found = migrate::scan(&migrate::old_folder());
+    let (source, found) = migrate::source(None).expect("default migration source");
+    let mut migration = migration_info(source, &found);
+    migration["offer"] = json!(!s.migrated && !found.is_empty());
     json!({
         "settings": s,
         "openomsi": (!s.openomsi_folder.is_empty()).then(|| check_openomsi(&s.openomsi_folder)),
         "omsi2": (!s.omsi2_folder.is_empty()).then(|| check_omsi2(&s.omsi2_folder)),
-        "migrate": { "offer": !s.migrated && !found.is_empty(), "folder": found.folder, "companies": found.companies, "careers": found.careers, "files": found.items.len(), "preview": migrate::preview(&found) },
+        "migrate": migration,
     })
+}
+
+fn migration_info(source: &str, found: &migrate::Found) -> Value {
+    let conflicts = migrate::company_conflicts(found, &hub_core::data_dir());
+    json!({ "source": source, "available": !found.is_empty(), "folder": found.folder, "items": found.items, "companies": found.companies, "careers": found.careers, "files": found.items.len(), "preview": migrate::preview(found), "conflicts": conflicts })
 }
 
 fn suggest() -> Value {

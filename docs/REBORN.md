@@ -17,6 +17,16 @@ The portable launcher can discover a fork runtime staged beside it in `runtime/`
 
 The company simulation, saves, timetable and bus thumbnails use local data and rendering. Account services, leaderboards and cloud sync are disabled until a Reborn-owned backend exists. The original account server is not contacted and its credential store is not read. Existing cloud-linked company copies open locally; cloud metadata is preserved rather than deleted. A debug-only loopback stand-in remains available for development. The optional GitHub update check and explicit multiplayer networking are separate features. No Steam ownership or content checks are changed.
 
+### Import local Omsi-Hub saves
+
+Settings → Import saves detects the normal Omsi-Hub data folder (`%APPDATA%/Omsi-Hub` on Windows; the corresponding application-data directory on macOS and Linux). The older `~/.openomsi` source is still selectable. First-run migration prefers the standalone installation. The preview lists companies, careers, profiles, own lines, and depots. Import is a one-way, local copy, not synchronization. Existing Reborn files and all sidecars of existing companies are kept, and conflicts are shown explicitly. Account tokens, online/cloud caches and original installation settings are not copied; only an allowlist of local preferences and the profile name is read from the normal launcher's `settings.json`. Imported company owners appear in the profile picker. For best consistency close the original launcher before importing.
+
+### Official openOMSI fallback fleet (experimental)
+
+The bundled runtime remains the first option and uses its original fleet module. For an official openOMSI fallback, Reborn exports today's or the selected future day's assigned trips with line, tour, departure, delay, vehicle and driver IDs and vehicle identity metadata. Trips without a bus or driver, uncovered late departures and the player's block are excluded. The fallback module requires a matching company, map, service date and short-lived launcher heartbeat. With openOMSI 0.3.62's stock `timetable.tour`, `timetable.buses`, `traffic.spawn_on_trip` and `traffic.remove` API, it leaves matching AI buses on the road and attempts to start missing trips near their scheduled departure (bounded retries; no duplicate start). If a timetable entry cannot be resolved, it avoids suppressing the rest of the map's traffic. Missing API, missing heartbeat or wrong map/date leaves ordinary traffic alone.
+
+The stock API chooses the vehicle from the map's AI group; the assigned company's exact model, repaint, plate and fleet number cannot yet be forced through Lua. A bus already far along a trip cannot be spawned at its correct mid-route position, overnight/date changes are not automatically reconciled, and delays are approximate for trips the plugin starts. Actual gameplay with the 0.3.62 engine is still required to validate this experimental fallback.
+
 Build both components separately, retaining the runtime's required assets, libraries and notices. For Windows x64 the runtime needs the game executable and matching Steam library. Package only clean build artifacts, not an existing installation containing private saves.
 
 ```powershell

@@ -22,7 +22,7 @@
 --                         the game to Omsi-Hub's companion server by UDP)
 -- A game without the file functions gets the handshake and the reports in its log instead.
 
-local VERSION = "1.18.1"
+local VERSION = "1.18.2"
 local BRIDGE = 1
 local PANEL = "omsihub"
 
@@ -205,7 +205,8 @@ local SIGN_ON = false
 signon.setup(tr, SIGN_ON and company_duty() and assignment or nil)
 -- (the on-time card: punctuality, headway, connections, diversions - `ontime.lua`, its own)
 local ontime = require("ontime")
-local fleet = require("fleet")
+local external_fleet = assignment and type(assignment.reborn_external_company) == "string" and assignment.reborn_external_company ~= ""
+local fleet = require(external_fleet and "reborn_fleet" or "fleet")
 ontime.setup(tr, assignment, has)
 
 -- the duty strip, the handover notes and the walk-around of a company's duty (duty_strip.lua):
@@ -681,7 +682,7 @@ omsi.every(2, function()
 end)
 -- (in a company's duty only the company's own buses on the road, where its fleet map has them;
 -- not held back while the game loads: the other buses are kept off before they are seen)
-fleet.setup(has)
+fleet.setup(has, assignment)
 omsi.every(1, function()
   -- (the tour whose bus the player took over: the AI's no more)
   local line, tour = takeover.taken()

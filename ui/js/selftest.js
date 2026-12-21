@@ -129,6 +129,18 @@ export const CHECKS = [
     await until(() => /first drive/.test((document.querySelector('#addon-checked') || {}).textContent || ''), 5000);
     set({ page: 'drive' });
   }],
+  ['settings: local Omsi-Hub import remains available after setup', async () => {
+    if (get().setup) return;
+    set({ page: 'settings' });
+    await until(() => [...document.querySelectorAll('#settings .hub-seg button')].some(b => b.textContent.includes('Import saves')));
+    [...document.querySelectorAll('#settings .hub-seg button')].find(b => b.textContent.includes('Import saves')).click();
+    await until(() => document.querySelector('#import-saves-panel'));
+    const buttons = [...document.querySelectorAll('#import-saves-panel button')];
+    check(buttons.some(b => b.textContent.includes('Omsi-Hub')) && buttons.some(b => b.textContent.includes('.openomsi')), 'both local sources are available');
+    buttons.find(b => b.textContent.includes('.openomsi')).click();
+    if (window.__OMSIHUB_FIXTURES__) await until(() => document.querySelector('#import-saves-panel #migrate-found')?.textContent.includes('Stadtbus Grundorf'));
+    set({ page: 'drive' });
+  }],
   ['api: every command answers in the app (none unknown)', async () => {
     // (the drive's steps and the plugin's page: a few of the commands the round added)
     for (const [cmd, args] of [['hub_maps', {}], ['hub_buses', {}], ['hub_weather', {}], ['addon_state', {}], ['hub_migrate_scan', {}]]) {

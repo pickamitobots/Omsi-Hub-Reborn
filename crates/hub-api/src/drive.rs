@@ -201,7 +201,7 @@ pub fn start(d: &Duty, p: &dyn Platform) -> Answer {
         }
         hub_core::paths::set_running_folder(Some(folder.clone()));
         let plugin = crate::addon::ready(&checked.install.plugins_dir);
-        let assignment = plugin.as_deref().and_then(|dir| match crate::addon::give_for(dir, d, &data, company.as_ref()) {
+        let assignment = plugin.as_deref().and_then(|dir| match crate::addon::give_for(dir, d, &data, company.as_ref(), !own) {
             Ok(a) => Some(a),
             Err(e) => {
                 hub_core::log_line(&format!("drive: {e}"));
@@ -215,12 +215,14 @@ pub fn start(d: &Duty, p: &dyn Platform) -> Answer {
             hub_core::log_line(&done);
         }
         if let Some(dir) = plugin.as_deref() {
+            let _ = hub_game::bridge::clear_reborn_fleet_session(dir);
             let intended = fleet.as_ref().filter(|f| company.as_ref().is_some_and(|c| c.company_id == f.company) && assignment.as_ref().is_some_and(|a| !a.company.trim().is_empty()));
             let result = if let Some(f) = intended { hub_game::bridge::write_fleet(dir, f).map(|_| ()) } else { hub_game::bridge::clear_fleet(dir) };
             if let Err(e) = result {
                 hub_core::log_line(&format!("drive: company fleet: {e}"));
             }
         }
+        let external_fleet = plugin.as_ref().zip(assignment.as_ref()).filter(|(_, a)| !a.reborn_external_company.is_empty()).map(|(dir, a)| (dir.clone(), a.reborn_external_company.clone(), a.issued));
         let mut g = match process::start(&checked.install.exe, &spec) {
             Ok(g) => g,
             Err(process::StartError::Blocked) => {
@@ -246,6 +248,9 @@ pub fn start(d: &Duty, p: &dyn Platform) -> Answer {
             hub_core::log_line(&format!("drive: startup attempt: {e}"));
         }
         let pid = g.pid();
+        if let Some((dir, company, issued)) = &external_fleet {
+            let _ = hub_game::bridge::write_reborn_fleet_session(dir, company, *issued);
+        }
         hub_core::log_line(&format!("drive: {label} started (pid {pid}, fallback {fallback}): {}", args.join(" ")));
         let issued = assignment.as_ref().map(|a| a.issued);
         *game = Some(g);
@@ -254,7 +259,7 @@ pub fn start(d: &Duty, p: &dyn Platform) -> Answer {
         crate::live::began(d, assignment.as_ref(), plugin.as_deref());
         let mode = crate::live::mode_of(d, assignment.as_ref());
         p.emit("game-started", json!({ "pid": pid, "mode": mode, "engine": label, "fallback": fallback, "startup_errors": errors }));
-        watch(p.emitter());
+        watch(p.emitter(), external_fleet);
         return Ok(json!({ "started": true, "pid": pid, "issued": issued, "mode": mode, "engine": label, "fallback": fallback, "startup_errors": errors }));
     }
     hub_core::paths::set_running_folder(None);
@@ -278,7 +283,7 @@ pub fn poll_once() -> Value {
 
 /// Watch the game on a thread of its own until it ends: the bridge every [`EVERY`], and once
 /// more at the end; then tell the page.
-fn watch(emit: Option<crate::Emitter>) {
+fn watch(emit: Option<crate::Emitter>, external_fleet: Option<(PathBuf, String, u64)>) {
     WATCHING.store(true, std::sync::atomic::Ordering::SeqCst);
     std::thread::spawn(move || {
         // (the company's words on this thread in the player's language)
@@ -306,6 +311,9 @@ fn watch(emit: Option<crate::Emitter>) {
             let ended = {
                 let mut game = GAME.lock().unwrap_or_else(|e| e.into_inner());
                 let Some(g) = game.as_mut() else {
+                    if let Some((dir, _, _)) = &external_fleet {
+                        let _ = hub_game::bridge::clear_reborn_fleet_session(dir);
+                    }
                     hub_core::paths::set_running_folder(None);
                     WATCHING.store(false, std::sync::atomic::Ordering::SeqCst);
                     return;
@@ -317,6 +325,9 @@ fn watch(emit: Option<crate::Emitter>) {
                 ended
             };
             if let Some(ended) = ended {
+                if let Some((dir, _, _)) = &external_fleet {
+                    let _ = hub_game::bridge::clear_reborn_fleet_session(dir);
+                }
                 add(look());
                 // (what the player drove of a company's duty and what the AI drives of it now:
                 // the game's reports decide, `company::game_ended`)
@@ -331,6 +342,9 @@ fn watch(emit: Option<crate::Emitter>) {
             }
             if last.elapsed() >= EVERY {
                 last = Instant::now();
+                if let Some((dir, company, issued)) = &external_fleet {
+                    let _ = hub_game::bridge::write_reborn_fleet_session(dir, company, *issued);
+                }
                 add(look());
             }
         }

@@ -71,6 +71,7 @@ pub const REPLIES_FILE: &str = "replies.jsonl";
 pub const STATUS_FILE: &str = "status.json";
 pub const TRAFFIC_FILE: &str = "traffic.json";
 pub const FLEET_FILE: &str = "fleet.json";
+pub const REBORN_FLEET_SESSION: &str = "reborn_fleet_session.json";
 pub const DASH_FILE: &str = "dash.json";
 pub const POS_FILE: &str = "pos.json";
 /// What the plugin's log lines start with when it cannot write files.
@@ -162,6 +163,9 @@ pub struct Assignment {
     /// assignment a report is about.
     pub issued: u64,
     pub company: String,
+    /// Only Reborn's official openOMSI fallback activates the external fleet scheduler.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub reborn_external_company: String,
     pub driver: String,
     /// The company's own id of the duty.
     pub duty: String,
@@ -743,6 +747,13 @@ pub struct FleetTrip {
     pub tour: String,
     pub departure: Option<f64>,
     pub delay: f64,
+    /// Company assignment metadata (the stock openOMSI API still chooses its AI model).
+    pub vehicle_id: Option<u32>,
+    pub driver_id: Option<u32>,
+    pub bus: String,
+    pub paint: String,
+    pub number: String,
+    pub plate: String,
 }
 
 /// The company's buses for the game (written only when they changed, the time it was worked
@@ -765,6 +776,20 @@ pub fn read_fleet(plugin_dir: &Path) -> Option<Fleet> {
 /// No company's buses: the game runs the map's whole timetable (a drive of the player's own).
 pub fn clear_fleet(plugin_dir: &Path) -> std::io::Result<()> {
     match std::fs::remove_file(plugin_dir.join(DATA_DIR).join(FLEET_FILE)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Short-lived local authorization for the stock openOMSI fallback fleet module.
+/// A stale assignment by itself cannot activate it in a later standalone game session.
+pub fn write_reborn_fleet_session(plugin_dir: &Path, company: &str, issued: u64) -> std::io::Result<()> {
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    write_atomic(&plugin_dir.join(DATA_DIR).join(REBORN_FLEET_SESSION), &serde_json::json!({"company": company, "issued": issued, "at": at}).to_string())
+}
+
+pub fn clear_reborn_fleet_session(plugin_dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(plugin_dir.join(DATA_DIR).join(REBORN_FLEET_SESSION)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
@@ -1011,7 +1036,7 @@ mod tests {
             company: "c1".into(),
             map: "maps/Grundorf/global.cfg".into(),
             date: "2026-10-26".into(),
-            trips: vec![FleetTrip { line: "1".into(), tour: "2".into(), departure: Some(36_000.0), delay: 120.0 }],
+            trips: vec![FleetTrip { line: "1".into(), tour: "2".into(), departure: Some(36_000.0), delay: 120.0, ..Default::default() }],
         };
         assert!(write_fleet(&d, &f).unwrap());
         assert_eq!(read_fleet(&d), Some(f.clone()));
