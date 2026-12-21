@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(dirname(fileURLToPath(import.meta.url)));
 const out = join(here, 'assets', 'brand');
-const { MARK } = await import(pathToFileURL(process.argv[2] || join(here, '..', 'omsi-hub', 'website', 'assets', 'mark.js')).href);
+const { MARK } = await import(pathToFileURL(process.argv[2] || join(here, 'ui', 'js', 'hub', 'mark.js')).href);
 
 const BLUE = '#2a75f7';
 const ORANGE = '#F58620';
@@ -33,6 +33,7 @@ function logo(ink, title) {
 <path d="${MARK.bus}" fill="${ink}"/>
 <path d="${MARK.words[0].map((l) => l[2]).join('')}" fill="${ink}"/>
 <path d="${MARK.words[1].map((l) => l[2]).join('')}" fill="${ORANGE}" stroke="${ORANGE}" stroke-width="7" stroke-linejoin="round"/>
+<g id="reborn-word" fill="${ink}">${(MARK.reborn || []).map(([letter, , d]) => `<path d="${d}" data-letter="${letter}"/>`).join('')}</g>
 ${stops()}
 </svg>
 `;
@@ -46,8 +47,8 @@ function mark(bg) {
   const x = cx - s / 2;
   const y = cy - s / 2 + 18;
   const tile = bg ? `<rect x="${x}" y="${y}" width="${s}" height="${s}" rx="${s * 0.22}" fill="${bg}"/>` : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${s} ${s}" role="img" aria-label="Omsi-Hub">
-<title>Omsi-Hub</title>
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${s} ${s}" role="img" aria-label="Omsi-Hub-Reborn">
+<title>Omsi-Hub-Reborn</title>
 ${tile}<path d="${RING}" fill="none" stroke="${BLUE}" stroke-width="${MARK.stroke}" stroke-linecap="round"/>
 <path d="${MARK.bus}" fill="${bg ? INK_LIGHT : INK_DARK}"/>
 </svg>
@@ -55,8 +56,8 @@ ${tile}<path d="${RING}" fill="none" stroke="${BLUE}" stroke-width="${MARK.strok
 }
 
 mkdirSync(out, { recursive: true });
-writeFileSync(join(out, 'logo.svg'), logo(INK_DARK, 'Omsi-Hub'));
-writeFileSync(join(out, 'logo-light.svg'), logo(INK_LIGHT, 'Omsi-Hub'));
+writeFileSync(join(out, 'logo.svg'), logo(INK_DARK, 'Omsi-Hub-Reborn'));
+writeFileSync(join(out, 'logo-light.svg'), logo(INK_LIGHT, 'Omsi-Hub-Reborn'));
 writeFileSync(join(out, 'icon.svg'), mark(TILE));
 writeFileSync(join(out, 'mark.svg'), mark(null));
 console.log(`brand files in ${out}`);
