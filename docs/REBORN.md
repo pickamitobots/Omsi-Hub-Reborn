@@ -1,6 +1,6 @@
 # Omsi-Hub Reborn — initial development track
 
-**Status: prototype / not a release.** There is no compiled Reborn build yet.
+**Status: prototype / not a release.** The desktop launcher can be built; the bundled game runtime is not yet a verified build.
 
 ## Source lineage
 
@@ -11,7 +11,11 @@
 
 ## First increment
 
-The portable launcher can discover a fork runtime staged beside it in `runtime/`; the setup prefers it and retains the normal compatibility checks. The upstream launcher is no longer consulted when the bundled game is present. Launcher data goes into a separate Reborn app-data folder, and the updater points at the Reborn repository without the original signing key. Existing development and fixture setups without a bundle still support the external engine.
+The portable launcher can discover a fork runtime staged beside it in `runtime/`; it tries that runtime first and retains the normal compatibility checks. If it is unavailable, incompatible, fails to spawn or exits nonzero within a three-second startup check, it can use the installed official openOMSI from its launcher or Reborn's chosen folder. A normal exit, a slow map load, or a later crash does not automatically restart the drive; an OS execution-policy refusal is not bypassed. The running engine's plugin directory follows the actual process, including the company's duty and fleet assignment. The launcher reports a fallback to the player. Launcher data goes into a separate Reborn app-data folder, and the updater points at the Reborn repository without the original signing key.
+
+## Offline-first desktop
+
+The company simulation, saves, timetable and bus thumbnails use local data and rendering. Account services, leaderboards and cloud sync are disabled until a Reborn-owned backend exists. The original account server is not contacted and its credential store is not read. Existing cloud-linked company copies open locally; cloud metadata is preserved rather than deleted. A debug-only loopback stand-in remains available for development. The optional GitHub update check and explicit multiplayer networking are separate features. No Steam ownership or content checks are changed.
 
 Build both components separately, retaining the runtime's required assets, libraries and notices. For Windows x64 the runtime needs the game executable and matching Steam library. Package only clean build artifacts, not an existing installation containing private saves.
 

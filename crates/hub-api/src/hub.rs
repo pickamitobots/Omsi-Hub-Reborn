@@ -186,10 +186,12 @@ fn suggest() -> Value {
 }
 
 fn setup_save(openomsi: &str, omsi2: &str, language: Option<String>) -> Answer {
-    // Packaged Reborn always saves the runtime it actually launches.
+    // Keep an installed openOMSI as the fallback; the bundled runtime is selected
+    // automatically at launch, not stored over the user's external installation.
     let bundled = hub_core::paths::bundled_runtime().map(|p| p.to_string_lossy().into_owned());
-    let openomsi = bundled.as_deref().unwrap_or(openomsi);
-    let o = check_openomsi(openomsi);
+    let selected = check_openomsi(openomsi);
+    let own = bundled.as_deref().map(check_openomsi);
+    let o = own.filter(|v| v["ok"] == true).unwrap_or_else(|| selected.clone());
     if o["ok"] != true {
         return Err(o["text"].as_str().unwrap_or("openOMSI was not found").to_string());
     }
@@ -198,7 +200,11 @@ fn setup_save(openomsi: &str, omsi2: &str, language: Option<String>) -> Answer {
         return Err(r["text"].as_str().unwrap_or("OMSI 2 was not found").to_string());
     }
     let mut s = Settings::load();
-    s.openomsi_folder = openomsi.trim().to_string();
+    let external = (selected["ok"] == true && selected["bundled"] != true)
+        .then(|| openomsi.trim().to_string())
+        .or_else(|| hub_core::paths::launcher_openomsi(&hub_core::paths::home_dir()).map(|p| p.to_string_lossy().into_owned()))
+        .or_else(|| (!s.openomsi_folder.is_empty() && check_openomsi(&s.openomsi_folder)["bundled"] != true && check_openomsi(&s.openomsi_folder)["ok"] == true).then(|| s.openomsi_folder.clone()));
+    s.openomsi_folder = external.or(bundled).unwrap_or_else(|| openomsi.trim().to_string());
     s.omsi2_folder = omsi2.trim().to_string();
     if let Some(l) = language.filter(|l| !l.is_empty()) {
         s.language = l;

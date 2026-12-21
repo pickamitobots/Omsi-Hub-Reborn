@@ -45,6 +45,14 @@ struct State {
     model: Kept,
 }
 
+// Keep the plan independently of the first engine's plugin directory. A fallback engine
+// needs the same plan before it loads its timetable.
+static PENDING: Mutex<Option<Fleet>> = Mutex::new(None);
+
+pub(crate) fn take_pending() -> Option<Fleet> {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
 fn state() -> &'static Mutex<State> {
     static S: Mutex<State> = Mutex::new(State { last: None, model: None });
     &S
@@ -127,7 +135,6 @@ fn today(s: &Session, model: &mut Kept, skip: Option<(&str, &str)>, keep: bool) 
 /// its timetable. A later day's duty: that day's plan, its tours as the game knows them, on time.
 /// `keep`: the drive takes the bus of `skip` over from the game's AI.
 pub fn for_drive(s: &mut Session, date: &str, skip: (&str, &str), keep: bool) {
-    let Some(dir) = crate::addon::game_plugin_dir() else { return };
     let fleet = match s.company.as_ref() {
         Some(c) if c.date == date => {
             let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
@@ -137,9 +144,11 @@ pub fn for_drive(s: &mut Session, date: &str, skip: (&str, &str), keep: bool) {
         Some(_) => later(s, date, skip, keep),
         None => None,
     };
+    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = fleet;
+    let Some(dir) = crate::addon::game_plugin_dir() else { return };
     // (written afresh: the drive's own, however like the last)
     let _ = bridge::clear_fleet(&dir);
-    let written = fleet.map(|f| bridge::write_fleet(&dir, &f).map(|_| f.trips.len()));
+    let written = PENDING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|f| bridge::write_fleet(&dir, f).map(|_| f.trips.len()));
     match written {
         Some(Ok(n)) => core::log_to_file(&format!("company: {n} trips of the company's buses for the game's AI ({})", dir.display())),
         Some(Err(e)) => core::log_to_file(&format!("company: the company's buses for the game: {e}")),

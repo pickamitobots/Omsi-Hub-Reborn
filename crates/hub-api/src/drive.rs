@@ -30,7 +30,7 @@ use hub_core::Duty;
 use hub_game::launch::{Lan, LaunchSpec};
 use hub_game::process::{self, Game};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -130,82 +130,136 @@ pub fn args(d: &Duty) -> Answer {
     Ok(json!({ "args": a }))
 }
 
-/// The drive started.
+/// The order is deliberate: Reborn's bundled runtime, the installation selected by
+/// openOMSI's launcher, then the official installation saved in Reborn's settings.
+fn candidates(bundled: Option<PathBuf>, installed: Option<PathBuf>, chosen: &str) -> Vec<(PathBuf, bool)> {
+    let mut out: Vec<(PathBuf, bool)> = Vec::new();
+    let selected = (!chosen.trim().is_empty()).then(|| PathBuf::from(chosen.trim()));
+    for (folder, own) in bundled.into_iter().map(|p| (p, true)).chain(installed.into_iter().chain(selected).map(|p| (p, false))) {
+        if !out.iter().any(|(p, _)| p == &folder || p.canonicalize().ok().zip(folder.canonicalize().ok()).is_some_and(|(a, b)| a == b)) {
+            out.push((folder, own));
+        }
+    }
+    out
+}
+
+/// A short startup check, not a watchdog: never restart a game after a normal exit or
+/// interrupt a running game that is simply taking longer to load a map.
+fn early_failure(g: &mut Game, wait: Duration) -> Option<i32> {
+    let started = Instant::now();
+    loop {
+        if let Some(ended) = g.poll() {
+            return ended.code.filter(|code| *code != 0);
+        }
+        if started.elapsed() >= wait {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The drive started, with a fallback only for startup failures of the bundled engine.
 pub fn start(d: &Duty, p: &dyn Platform) -> Answer {
     let s = hub_core::settings::Settings::load();
-    if !s.has_folders() {
+    let home = hub_core::paths::home_dir();
+    let folders = candidates(hub_core::paths::bundled_runtime(), hub_core::paths::launcher_openomsi(&home), &s.openomsi_folder);
+    if s.omsi2_folder.trim().is_empty() || folders.is_empty() {
         return Err("Choose your openOMSI and OMSI 2 folders first".into());
     }
-    // (a bus for the AI traffic only is never driven, whatever chose it before)
     if !d.bus.trim().is_empty() && crate::content::vfs().is_some_and(|v| crate::content::is_ai_bus(&v, &d.bus)) {
         return Err("This bus is for the AI traffic only and cannot be driven: choose another bus".into());
     }
     let mut game = GAME.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(g) = game.as_mut() {
-        if g.poll().is_none() {
-            return Err("openOMSI is running already".into());
-        }
+    if watching() || game.as_mut().is_some_and(|g| g.poll().is_none()) {
+        return Err("openOMSI is running already".into());
     }
-    // (the openOMSI in use: the one openOMSI's own launcher plays, else the chosen one)
-    let folder = hub_core::paths::openomsi_folder().unwrap_or_else(|| s.openomsi_folder.clone().into());
-    let checked = hub_game::check_folder(&folder, &hub_core::paths::home_dir()).map_err(|e| e.text().to_string())?;
-    if checked.compat.level == hub_game::compat::Level::Unsupported {
-        return Err(checked.compat.notes.first().cloned().unwrap_or_else(|| "This openOMSI is not supported".into()));
-    }
-    // the plugin given the drive (a drive without it still starts: the command line alone)
+    // Take these once so a failed start cannot consume the duty or leave its fleet behind.
+    let company = crate::addon::take_company(d);
+    let fleet = crate::company::fleetgame::take_pending();
     let data = hub_core::data_dir();
-    let plugin = crate::addon::ready(&checked.install.plugins_dir);
-    let assignment = match &plugin {
-        Some(dir) => match crate::addon::give(dir, d, &data) {
+    let spec = launch_spec(d, Path::new(&s.omsi2_folder));
+    let args = spec.args().map_err(|e| e.to_string())?;
+    let mut errors = Vec::new();
+    let mut tried_own = false;
+    for (folder, own) in folders {
+        tried_own |= own;
+        let label = if own { "Omsi-Hub-Reborn" } else { "openOMSI" };
+        let checked = match hub_game::check_folder_probing(&folder, &home, &data.join("openomsi-versions.json")) {
+            Ok(c) => c,
+            Err(e) => {
+                errors.push(format!("{label}: {}", e.text()));
+                continue;
+            }
+        };
+        if !own && (checked.install.omsihub_build || checked.install.exe.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("omsi-hub-game"))) {
+            errors.push(format!("{label}: not an official openOMSI installation"));
+            continue;
+        }
+        if checked.compat.level == hub_game::compat::Level::Unsupported {
+            errors.push(format!("{label}: {}", checked.compat.notes.first().cloned().unwrap_or_else(|| "This game is not supported".into())));
+            continue;
+        }
+        hub_core::paths::set_running_folder(Some(folder.clone()));
+        let plugin = crate::addon::ready(&checked.install.plugins_dir);
+        let assignment = plugin.as_deref().and_then(|dir| match crate::addon::give_for(dir, d, &data, company.as_ref()) {
             Ok(a) => Some(a),
             Err(e) => {
                 hub_core::log_line(&format!("drive: {e}"));
                 None
             }
-        },
-        None => {
-            hub_core::log_line("drive: the Omsi-Hub plugin is off in this openOMSI: the drive has no assignment");
-            None
+        });
+        if let Some(done) = Some(d.map.trim()).filter(|m| !m.is_empty()).and_then(|m| match d.company_lines.as_deref() {
+            Some(company) => hub_core::lines::write_company_lines(m, company),
+            None => hub_core::lines::write_if_needed(m),
+        }) {
+            hub_core::log_line(&done);
         }
-    };
-    let issued = assignment.as_ref().map(|a| a.issued);
-    // (the player's lines of the map where the game reads them: written again into a content
-    // folder that lacks them - openOMSI moved, a depot file copied beside a bus since)
-    // - or, a duty of another's company in a company session, the boss's lines in their place
-    if let Some(done) = Some(d.map.trim()).filter(|m| !m.is_empty()).and_then(|m| match d.company_lines.as_deref() {
-        Some(company) => hub_core::lines::write_company_lines(m, company),
-        None => hub_core::lines::write_if_needed(m),
-    }) {
-        hub_core::log_line(&done);
-    }
-    // (the company's buses for the game's AI only in a company's duty, written for it just now:
-    // `company::fleetgame`; a drive of the player's own runs the map's whole timetable)
-    if let Some(dir) = plugin.as_deref().filter(|_| assignment.as_ref().is_none_or(|a| a.company.trim().is_empty())) {
-        if let Err(e) = hub_game::bridge::clear_fleet(dir) {
-            hub_core::log_line(&format!("drive: the company's buses for the game: {e}"));
+        if let Some(dir) = plugin.as_deref() {
+            let intended = fleet.as_ref().filter(|f| company.as_ref().is_some_and(|c| c.company_id == f.company) && assignment.as_ref().is_some_and(|a| !a.company.trim().is_empty()));
+            let result = if let Some(f) = intended { hub_game::bridge::write_fleet(dir, f).map(|_| ()) } else { hub_game::bridge::clear_fleet(dir) };
+            if let Err(e) = result {
+                hub_core::log_line(&format!("drive: company fleet: {e}"));
+            }
         }
+        let mut g = match process::start(&checked.install.exe, &spec) {
+            Ok(g) => g,
+            Err(process::StartError::Blocked) => {
+                // Never try to work around an operating system's execution policy.
+                hub_core::paths::set_running_folder(None);
+                return Err("The operating system blocked the game. Check with your system administrator or use a trusted build.".into());
+            }
+            Err(e) => {
+                errors.push(format!("{label}: {e}"));
+                hub_core::paths::set_running_folder(None);
+                continue;
+            }
+        };
+        if own {
+            if let Some(code) = early_failure(&mut g, Duration::from_secs(3)) {
+                errors.push(format!("{label}: startup exited with code {code}"));
+                hub_core::paths::set_running_folder(None);
+                continue;
+            }
+        }
+        let fallback = !own && tried_own;
+        for e in &errors {
+            hub_core::log_line(&format!("drive: startup attempt: {e}"));
+        }
+        let pid = g.pid();
+        hub_core::log_line(&format!("drive: {label} started (pid {pid}, fallback {fallback}): {}", args.join(" ")));
+        let issued = assignment.as_ref().map(|a| a.issued);
+        *game = Some(g);
+        WATCHING.store(true, std::sync::atomic::Ordering::SeqCst);
+        drop(game);
+        crate::live::began(d, assignment.as_ref(), plugin.as_deref());
+        let mode = crate::live::mode_of(d, assignment.as_ref());
+        p.emit("game-started", json!({ "pid": pid, "mode": mode, "engine": label, "fallback": fallback, "startup_errors": errors }));
+        watch(p.emitter());
+        return Ok(json!({ "started": true, "pid": pid, "issued": issued, "mode": mode, "engine": label, "fallback": fallback, "startup_errors": errors }));
     }
-    let spec = launch_spec(d, Path::new(&s.omsi2_folder));
-    let g = process::start(&checked.install.exe, &spec).map_err(|e| match e {
-        #[cfg(feature = "native")]
-        process::StartError::Blocked => crate::online::tr(process::BLOCKED),
-        // (the website starts no game)
-        #[cfg(not(feature = "native"))]
-        process::StartError::Blocked => crate::company::words::tr(process::BLOCKED),
-        e => e.to_string(),
-    })?;
-    let pid = g.pid();
-    hub_core::log_line(&format!("drive: openOMSI started (pid {pid}): {}", spec.args().unwrap_or_default().join(" ")));
-    *game = Some(g);
-    drop(game);
-    // (the live dashboard of the drive: `live.rs`)
-    crate::live::began(d, assignment.as_ref(), plugin.as_deref());
-    let mode = crate::live::mode_of(d, assignment.as_ref());
-    p.emit("game-started", json!({ "pid": pid, "mode": mode }));
-    watch(p.emitter());
-    Ok(json!({ "started": true, "pid": pid, "issued": issued, "mode": mode }))
+    hub_core::paths::set_running_folder(None);
+    Err(format!("No game could start: {}", errors.join("; ")))
 }
-
 /// One look of the bridge: the reports booked, the company told, the on-time brief written.
 /// What was booked.
 pub fn look() -> crate::addon::Booked {
@@ -252,6 +306,7 @@ fn watch(emit: Option<crate::Emitter>) {
             let ended = {
                 let mut game = GAME.lock().unwrap_or_else(|e| e.into_inner());
                 let Some(g) = game.as_mut() else {
+                    hub_core::paths::set_running_folder(None);
                     WATCHING.store(false, std::sync::atomic::Ordering::SeqCst);
                     return;
                 };
@@ -266,6 +321,7 @@ fn watch(emit: Option<crate::Emitter>) {
                 // (what the player drove of a company's duty and what the AI drives of it now:
                 // the game's reports decide, `company::game_ended`)
                 crate::company::game_ended(ended.code);
+                hub_core::paths::set_running_folder(None);
                 WATCHING.store(false, std::sync::atomic::Ordering::SeqCst);
                 hub_core::log_line(&format!("drive: openOMSI ended ({:?}) after {:.0} s; {} reports, {} trips booked", ended.code, ended.seconds, booked.reports, booked.trips));
                 if let Some(e) = &emit {
@@ -306,6 +362,31 @@ pub fn stop(_p: &dyn Platform) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_engine_first_then_installed_and_selected_without_duplicates() {
+        let own = PathBuf::from("runtime");
+        let official = PathBuf::from("official");
+        assert_eq!(candidates(Some(own.clone()), Some(official.clone()), "official"), vec![(own.clone(), true), (official.clone(), false)]);
+        assert_eq!(candidates(None, Some(official.clone()), ""), vec![(official, false)]);
+        assert_eq!(candidates(Some(own.clone()), None, "runtime"), vec![(own, true)]);
+    }
+
+    #[test]
+    fn early_failure_is_nonzero_only() {
+        for code in [0, 7] {
+            #[cfg(windows)]
+            let mut cmd = std::process::Command::new("cmd.exe");
+            #[cfg(unix)]
+            let mut cmd = std::process::Command::new("sh");
+            #[cfg(windows)]
+            cmd.args(["/C", &format!("exit {code}")]);
+            #[cfg(unix)]
+            cmd.args(["-c", &format!("exit {code}")]);
+            let mut g = Game::spawn(cmd, Path::new("fixture")).unwrap();
+            assert_eq!(early_failure(&mut g, Duration::from_secs(3)), (code != 0).then_some(code));
+        }
+    }
 
     fn duty() -> Duty {
         // (the tests' own data folder: never the settings of the driver on this computer)

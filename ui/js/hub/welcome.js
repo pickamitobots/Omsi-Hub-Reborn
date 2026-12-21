@@ -518,6 +518,7 @@ async function playLocally() {
  * name the first time - which is the driver's -, or the account signed in. */
 function Account() {
   const v = useOnline();
+  if (v?.services_available === false) return html`<div class="hub-waccount"><h3>${tr('Playing without an account')}</h3><p class="note">${tr('Reborn account services are not configured. Play locally without an account.')}</p></div>`;
   if (!v) return html`<p class="note">…</p>`;
   if (v.mode === 'in' && v.need_profile) return html`<div class="hub-waccount"><${Profile} v=${v} /><p class="note">${tr("Your display name is your driver's name too.")}</p></div>`;
   if (v.mode === 'in') {

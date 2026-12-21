@@ -38,6 +38,16 @@ const DRAWN = {
 };
 
 export const CHECKS = [
+  ['api: Reborn plays locally without legacy account services', async () => {
+    if (!inApp) return;
+    const state = await call('ol_state');
+    if (state.services_available !== false) return; // the explicit development stand-in
+    check(state.mode === 'local' && state.offline && !state.sign_up_url, JSON.stringify(state));
+    const cloud = await call('cs_state');
+    check(!cloud.signed_in && !cloud.listed, JSON.stringify(cloud));
+    const online = await call('ol_sign_in', {});
+    check(online.code === 'offline', JSON.stringify(online));
+  }],
   ['api: hub_version answers', async () => {
     const v = await call('hub_version');
     check(v.min_openomsi === '0.2.22', 'min_openomsi ' + v.min_openomsi);

@@ -85,10 +85,18 @@ pub fn bundled_runtime() -> Option<PathBuf> {
     None
 }
 
-/// The packaged game has priority over the saved selection and openOMSI's launcher.
+/// A drive can temporarily use another installation after the bundled engine fails.
+/// All plugin and content lookups must follow the actual process, not its original choice.
+static RUNNING_FOLDER: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+pub fn set_running_folder(folder: Option<PathBuf>) {
+    *RUNNING_FOLDER.lock().unwrap_or_else(|e| e.into_inner()) = folder;
+}
+
+/// The packaged game has priority when no drive is running.
 /// Unpackaged developer builds retain the original external-game workflow.
 pub fn openomsi_folder() -> Option<PathBuf> {
-    bundled_runtime().or_else(|| openomsi_folder_of(&crate::settings::Settings::load().openomsi_folder, &home_dir()))
+    RUNNING_FOLDER.lock().unwrap_or_else(|e| e.into_inner()).clone().or_else(bundled_runtime).or_else(|| openomsi_folder_of(&crate::settings::Settings::load().openomsi_folder, &home_dir()))
 }
 
 /// [`openomsi_folder`] for the folder `chosen` in the setup and the home folder `home`.

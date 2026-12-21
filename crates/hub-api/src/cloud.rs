@@ -906,6 +906,9 @@ fn worker() {
 }
 
 fn start_worker() {
+    if !online::services_available() {
+        return;
+    }
     let mut st = state();
     if st.worker {
         return;
@@ -917,6 +920,9 @@ fn start_worker() {
 /// The company's pages were left: a change goes up soon (on the worker's thread). For the
 /// company port, as the page leaves a company.
 pub fn closed(id: &str) {
+    if !online::services_available() {
+        return;
+    }
     if !id.is_empty() && sync_of(&data(), id).place == Place::Cloud {
         state().queue.push(id.to_string());
         start_worker();
@@ -1040,6 +1046,10 @@ fn error(e: Error) -> Value {
 /// A company about to be opened: what the cloud says of it, and what to ask.
 fn open(id: &str) -> Value {
     let d = data();
+    // Keep any old cloud metadata and open the copy on this PC without a network request.
+    if !online::services_available() {
+        return json!({ "state": "local" });
+    }
     if sync_of(&d, id).place != Place::Cloud {
         return json!({ "state": "local" });
     }
@@ -1173,6 +1183,9 @@ pub fn forget_account(user: Option<&str>) {
 /// A `cs_` command.
 pub fn call(cmd: &str, args: &Value, _p: &dyn Platform) -> Answer {
     online::set_language(args.get("lang").and_then(Value::as_str).unwrap_or(""));
+    if !online::services_available() && matches!(cmd, "cs_resolve" | "cs_put" | "cs_sync" | "cs_download" | "cs_remove") {
+        return Ok(error(Error::Offline));
+    }
     let id = args.get("id").and_then(Value::as_str).unwrap_or("").to_string();
     let slot = args.get("slot").and_then(Value::as_u64).map(|n| n.min(255) as u8);
     // (an id is a file's name in the companies' folder: nothing that reaches outside it)
