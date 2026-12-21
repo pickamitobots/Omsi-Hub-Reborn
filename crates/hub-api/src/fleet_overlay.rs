@@ -12,7 +12,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const ARCHIVE: &str = "reborn-fleet-session.zip";
 const AI_FILE: &str = "ailists_#user.cfg";
 
 fn safe_rel(s: &str) -> bool {
@@ -31,13 +30,15 @@ struct Generated {
     files: Vec<(String, String)>,
     groups: String,
     warnings: Vec<String>,
+    deactivated: Vec<String>,
+    player_lines: usize,
 }
 
 /// A separate synthetic line per original line, and a synthetic tour per assigned
 /// vehicle on that original tour. Only actual, scheduled trips are cloned. The
 /// original line/tour remains available to the player. Trip references retain
 /// the original routes, stops, times and profiles, including custom/Chrono lines.
-fn generate(vfs: &Vfs, fleet: &Fleet, hof: &str, issued: u64) -> Result<Generated, String> {
+fn generate(vfs: &Vfs, fleet: &Fleet, hof: &str, issued: u64, player_tours: &[(String, String)]) -> Result<Generated, String> {
     let map = fleet.map.replace('\\', "/");
     if !safe_rel(&map) || !map.to_ascii_lowercase().starts_with("maps/") || !map.to_ascii_lowercase().ends_with("/global.cfg") || !clean(hof) {
         return Err("Invalid map or depot name for the company fleet".into());
@@ -120,8 +121,34 @@ fn generate(vfs: &Vfs, fleet: &Fleet, hof: &str, issued: u64) -> Result<Generate
             prev = Some(j);
         }
     }
-    let files = lines.into_values().map(|l| (format!("{dir}/Chrono/zz_Reborn_{issued}/TTData/{}.ttl", l.name), l.to_text())).collect();
-    Ok(Generated { fleet: out, files, groups: text, warnings })
+    // The Chrono deactivation list suppresses ALL original timetable lines,
+    // including the map's custom lines, before the stock scheduler starts.
+    // Reinstate only the tours the player actually needs, with their original
+    // trip numbers/days/profiles and a deliberately nonexistent AI group.
+    // openOMSI's scheduler cannot draw a vehicle from that group; the player
+    // explicitly launches their assigned bus, so their duty still works.
+    let prefix = format!("{dir}/Chrono/zz_Reborn_{issued}/TTData");
+    let mut files: Vec<_> = lines.into_values().map(|l| (format!("{prefix}/{}.ttl", l.name), l.to_text())).collect();
+    let mut deactivated = Vec::new();
+    let mut player_lines = 0;
+    for line in &tt.lines {
+        if !safe_rel(&line.name) || line.name.contains(['/', '\\']) || !clean(&line.name) {
+            return Err(format!("Cannot isolate unsafe timetable name {}", line.name));
+        }
+        deactivated.push(line.name.clone());
+        let mut player = line.clone();
+        player.tours.retain(|t| player_tours.iter().any(|(l, n)| match_name(l, &line.name) && match_name(n, &t.number)));
+        if player.tours.is_empty() { continue; }
+        for t in &mut player.tours { t.ai_group = format!("RB_PLAYER_ONLY_{issued}"); }
+        files.push((format!("{prefix}/{}.ttl", player.name), player.to_text()));
+        player_lines += 1;
+    }
+    for (line, tour) in player_tours {
+        if !tt.lines.iter().any(|l| match_name(&l.name, line) && l.tours.iter().any(|t| match_name(&t.number, tour))) {
+            return Err(format!("Cannot preserve the player's duty {line}/{tour}: timetable tour not found"));
+        }
+    }
+    Ok(Generated { fleet: out, files, groups: text, warnings, deactivated, player_lines })
 }
 
 /// Carry the session's immutable route bindings through live delay updates. A
@@ -155,25 +182,27 @@ impl Drop for Overlay {
     }
 }
 
-pub(crate) fn prepare(data: &Path, vfs: &Vfs, fleet: &Fleet, hof: &str, issued: u64) -> Result<(Overlay, Fleet, PathBuf, Vec<String>), String> {
-    let generated = generate(vfs, fleet, hof, issued)?;
+pub(crate) fn prepare(data: &Path, vfs: &Vfs, fleet: &Fleet, hof: &str, issued: u64, player_tours: &[(String, String)]) -> Result<(Overlay, Fleet, PathBuf, Vec<String>), String> {
+    let generated = generate(vfs, fleet, hof, issued, player_tours)?;
     let map = fleet.map.replace('\\', "/");
     let dir = map.rsplit_once('/').unwrap().0;
     let scenario = format!("{dir}/Chrono/zz_Reborn_{issued}");
     let date = fleet.date.replace('-', "");
-    let archive = data.join(ARCHIVE);
+    let archive = data.join(format!("reborn-fleet-session-{issued}.zip"));
     let guard = Overlay { archive: archive.clone() };
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).map_err(|e| e.to_string())?);
     let mut entry = |path: &str, body: &str| -> Result<(), String> {
         zip.start_file(path, zip::write::SimpleFileOptions::default()).map_err(|e| e.to_string())?;
         zip.write_all(body.as_bytes()).map_err(|e| e.to_string())
     };
-    entry(&format!("{scenario}/Chrono.cfg"), &format!("[startdate]\r\n{date}\r\n[enddate]\r\n{date}\r\n"))?;
+    let chrono = format!("[startdate]\r\n{date}\r\n[enddate]\r\n{date}\r\n[deactivate_lines]\r\n{}\r\n{}\r\n", generated.deactivated.len(), generated.deactivated.join("\r\n"));
+    entry(&format!("{scenario}/Chrono.cfg"), &chrono)?;
     entry(&format!("{scenario}/{AI_FILE}"), &generated.groups)?;
     for (path, body) in &generated.files { entry(path, body)?; }
     zip.finish().map_err(|e| e.to_string())?;
     let count = generated.fleet.trips.iter().filter(|t| t.ai_trip.is_some()).count();
-    hub_core::log_line(&format!("reborn fleet: {count} exact vehicle trips in {} AI timetable lines", generated.files.len()));
+    hub_core::log_line(&format!("reborn fleet: {count} exact vehicle trips in {} AI timetable lines", generated.files.len() - generated.player_lines));
+    hub_core::log_line(&format!("reborn fleet: {} stock lines disabled; {} player-only lines retained", generated.deactivated.len(), generated.player_lines));
     for warning in &generated.warnings { hub_core::log_line(&format!("reborn fleet: {warning}")); }
     Ok((guard, generated.fleet, archive, generated.warnings))
 }
@@ -195,15 +224,19 @@ mod tests {
         std::fs::create_dir_all(root.join("Vehicles/B")).unwrap();
         for p in [map.join("global.cfg"), root.join("Vehicles/A/a.bus"), root.join("Vehicles/B/b.bus")] { std::fs::write(p, "").unwrap(); }
         std::fs::write(tt.join("route.ttp"), "[trip]\r\n\r\nTerminus\r\nX\r\n").unwrap();
-        let original = Line { name: "X".into(), user_allowed: true, tours: vec![Tour { number: "5".into(), ai_group: "Stock".into(), days: DayMask::ALWAYS,
-            trips: [600., 620., 640.].into_iter().map(|departure| TourTrip { trip: "route".into(), profile: 0, departure }).collect() }], ..Default::default() }.to_text();
+        let player_tour = Tour { number: "5".into(), ai_group: "Stock".into(), days: DayMask::ALWAYS,
+            trips: [600., 620., 640.].into_iter().map(|departure| TourTrip { trip: "route".into(), profile: 0, departure }).collect() };
+        let other_tour = Tour { number: "6".into(), ..player_tour.clone() };
+        let original = Line { name: "X".into(), user_allowed: true, tours: vec![player_tour, other_tour.clone()], ..Default::default() }.to_text();
         std::fs::write(tt.join("X.ttl"), &original).unwrap();
+        let custom = Line { name: "oo_custom".into(), user_allowed: true, tours: vec![other_tour], ..Default::default() }.to_text();
+        std::fs::write(tt.join("oo_custom.ttl"), &custom).unwrap();
         let a = FleetTrip { line: "X".into(), tour: "5".into(), departure: Some(36000.), vehicle_id: Some(1), bus: "Vehicles/A/a.bus".into(), number: "001".into(), plate: "XX-11-XX".into(), paint: "Azul".into(), ..Default::default() };
         let b = FleetTrip { departure: Some(37200.), vehicle_id: Some(2), bus: "Vehicles/B/b.bus".into(), number: "002".into(), plate: "YY-22-YY".into(), paint: "Verde".into(), ..a.clone() };
         let c = FleetTrip { departure: Some(38400.), ..a.clone() };
         let f = Fleet { company: "any-company".into(), map: "maps/TestMap/global.cfg".into(), date: "2027-08-17".into(), trips: vec![a,b,c], ..Default::default() };
         let vfs = Vfs::layered(vec![], root.clone());
-        let (guard, exact, zip, warnings) = prepare(&data, &vfs, &f, "Test depot", 7).unwrap();
+        let (guard, exact, zip, warnings) = prepare(&data, &vfs, &f, "Test depot", 7, &[("X".into(), "5".into())]).unwrap();
         assert!(warnings.is_empty());
         assert!(exact.exact);
         assert!(exact.trips.iter().all(|t| t.ai_trip == Some(1)));
@@ -213,6 +246,14 @@ mod tests {
         let mut groups = String::new();
         archive.by_name("maps/TestMap/Chrono/zz_Reborn_7/ailists_#user.cfg").unwrap().read_to_string(&mut groups).unwrap();
         assert!(groups.contains("001\tXX-11-XX\tAzul") && groups.contains("002\tYY-22-YY\tVerde"));
+        let mut chrono = String::new();
+        archive.by_name("maps/TestMap/Chrono/zz_Reborn_7/Chrono.cfg").unwrap().read_to_string(&mut chrono).unwrap();
+        assert!(chrono.contains("[deactivate_lines]\r\n2\r\n") && chrono.contains("oo_custom") && chrono.contains("X\r\n"));
+        let mut player = String::new();
+        archive.by_name("maps/TestMap/Chrono/zz_Reborn_7/TTData/X.ttl").unwrap().read_to_string(&mut player).unwrap();
+        assert_eq!(player.matches("[newtour]").count(), 1);
+        assert!(player.contains("RB_PLAYER_ONLY_7") && player.contains("[userallowed]") && !player.contains("Stock"));
+        assert!(archive.by_name("maps/TestMap/Chrono/zz_Reborn_7/TTData/oo_custom.ttl").is_err());
         #[cfg(feature = "native")]
         {
             let cfg = omsi_cfg::CfgFile::from_str("ailists.cfg", &groups);
@@ -223,6 +264,7 @@ mod tests {
         }
         drop(archive);
         assert_eq!(std::fs::read_to_string(tt.join("X.ttl")).unwrap(), original);
+        assert_eq!(std::fs::read_to_string(tt.join("oo_custom.ttl")).unwrap(), custom);
         drop(guard);
         assert!(!zip.exists());
     }
@@ -235,12 +277,14 @@ mod tests {
         let root = PathBuf::from(std::env::var("REBORN_FLEET_TEST_ROOT").unwrap());
         let f: Fleet = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
         let vfs = Vfs::layered(vec![content], root);
-        let g = generate(&vfs, &f, "Test depot", 42).unwrap();
+        let player_tours: Vec<_> = std::env::var("REBORN_FLEET_TEST_PLAYER").ok().and_then(|s| s.split_once('/').map(|(l,t)| (l.to_owned(),t.to_owned()))).into_iter().collect();
+        let g = generate(&vfs, &f, "Test depot", 42, &player_tours).unwrap();
         assert!(g.fleet.exact);
         assert_eq!(g.fleet.trips.len(), f.trips.len());
         assert!(g.fleet.trips.iter().filter(|t| t.ai_trip.is_some()).all(|t| t.source_trip.is_some()));
         assert_eq!(g.fleet.trips.iter().filter(|t| t.ai_trip.is_none()).count(), g.warnings.len());
         for warning in &g.warnings { println!("{warning}"); }
         println!("{} exact trips, {} lines, {} vehicle groups", g.fleet.trips.iter().filter(|t| t.ai_trip.is_some()).count(), g.files.len(), g.groups.matches("[aigroup_depot]").count());
+        println!("{} original lines disabled; {} player-only lines retained", g.deactivated.len(), g.player_lines);
     }
 }

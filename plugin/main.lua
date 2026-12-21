@@ -22,7 +22,7 @@
 --                         the game to Omsi-Hub's companion server by UDP)
 -- A game without the file functions gets the handshake and the reports in its log instead.
 
-local VERSION = "1.18.3"
+local VERSION = "1.18.4"
 local BRIDGE = 1
 local PANEL = "omsihub"
 
@@ -687,7 +687,7 @@ omsi.every(1, function()
   -- (the tour whose bus the player took over: the AI's no more)
   local line, tour = takeover.taken()
   if line then fleet.keep_off(line, tour) end
-  fleet.tick(1, company_duty())
+  if not external_fleet or calm() then fleet.tick(1, company_duty()) end
 end)
 -- (the game's traffic for the fleet map: whatever the player drives)
 local traffic = require("traffic")

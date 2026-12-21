@@ -70,4 +70,7 @@ assert(#c==0 and #r==1 and r[1]==46, "keep exact depot bus, remove the original 
 local line,tour,trip=p.translate("5","rb42_0_1","5 Markt-Bf",28800)
 assert(line=="5" and tour=="1" and trip==3)
 assert(p.translate("5","1","5 Markt-Bf",28800)==nil)
+native({})
+p.tick(5,true)
+assert(#c==0, "exact mode leaves native departures to the isolated Chrono timetable")
 print("Reborn fleet Lua smoke tests passed")

@@ -228,7 +228,18 @@ pub fn start(d: &Duty, p: &dyn Platform) -> Answer {
                 let mut bases = vec![content.to_path_buf()];
                 bases.extend(hub_core::paths::archive_bases(content));
                 let vfs = hub_omsi::vfs::Vfs::layered(bases, PathBuf::from(&s.omsi2_folder));
-                crate::fleet_overlay::prepare(&data, &vfs, f, d.hof.as_deref().unwrap_or(""), a.issued)
+                let mut player_tours: Vec<(String, String)> = d.legs.iter().filter_map(|leg| crate::addon::leg_of(leg)).map(|l| (l.line, l.tour)).collect();
+                if let (Some(line), Some(tour)) = (&spec.line, &spec.tour) {
+                    player_tours.push((line.clone(), tour.clone()));
+                }
+                if let Some(takeover) = &a.take_over {
+                    player_tours.push((takeover.line.clone(), takeover.tour.clone()));
+                }
+                player_tours.retain(|(l, t)| !l.trim().is_empty() && !t.trim().is_empty());
+                if player_tours.is_empty() {
+                    return Err("Cannot isolate company traffic without the player's timetable duty".to_string());
+                }
+                crate::fleet_overlay::prepare(&data, &vfs, f, d.hof.as_deref().unwrap_or(""), a.issued, &player_tours)
             })();
             match prepared {
                 Ok((guard, f, archive, warnings)) => {
@@ -256,7 +267,8 @@ pub fn start(d: &Duty, p: &dyn Platform) -> Answer {
         }
         let args = attempt.args().map_err(|e| e.to_string())?;
         let external_fleet = plugin.as_ref().zip(assignment.as_ref()).filter(|(_, a)| !a.reborn_external_company.is_empty()).map(|(dir, a)| (dir.clone(), a.reborn_external_company.clone(), a.issued));
-        let mut g = match process::start(&checked.install.exe, &attempt) {
+        let engine_log = data.join("reborn-game.log");
+        let mut g = match process::start_with_log(&checked.install.exe, &attempt, overlay.as_ref().map(|_| engine_log.as_path())) {
             Ok(g) => g,
             Err(process::StartError::Blocked) => {
                 // Never try to work around an operating system's execution policy.

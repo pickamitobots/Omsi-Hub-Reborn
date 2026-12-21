@@ -8,6 +8,7 @@ local spawned, observed, retry = {}, {}, {}
 local reported = {}
 local exact, translations, by_departure = false, {}, {}
 local resolve
+local cached_text, cached_fleet, cached_plan, cached_complete
 
 local function safe(f, ...)
   if type(f) ~= "function" then return nil end
@@ -48,8 +49,11 @@ end
 local function file(name)
   local text = safe(omsi.files.read, name)
   if type(text) ~= "string" or #text == 0 then return nil end
+  if name == "fleet.json" and text == cached_text then return cached_fleet end
   local value = safe(omsi.json.decode, text)
-  return type(value) == "table" and value or nil
+  if type(value) ~= "table" then return nil end
+  if name == "fleet.json" then cached_text, cached_fleet, cached_plan = text, value, nil end
+  return value
 end
 
 local function active()
@@ -67,7 +71,7 @@ function M.setup(_, assignment)
   if not enabled then log_once("api", "The installed openOMSI has no fleet spawn API; leaving its normal traffic alone.") end
   if enabled then
     local f = file("fleet.json")
-    if f and f.company == company and f.exact == true and type(f.trips) == "table" then resolve(f) end
+    if f and f.company == company and f.exact == true and type(f.trips) == "table" then cached_plan, cached_complete = resolve(f) end
   end
 end
 
@@ -159,7 +163,8 @@ function M.tick(seconds, is_company)
   if not f or f.company ~= company or type(f.trips) ~= "table" or type(info) ~= "table"
     or not same_map(info.map_path, f.map) or not day_matches(info, f.date)
     or type(info.clock) ~= "number" or info.paused == true then return end
-  local plan, complete = resolve(f)
+  if not cached_plan or not f.exact then cached_plan, cached_complete = resolve(f) end
+  local plan, complete = cached_plan, cached_complete
   if not plan then return end
   local buses = safe(omsi.timetable.buses)
   if type(buses) ~= "table" then return end
@@ -179,12 +184,18 @@ function M.tick(seconds, is_company)
   for _, b in ipairs(buses) do
     if type(b) == "table" and b.id ~= nil then
       local k = bus_trip(b, plan)
-      if ((k and present[k] ~= b.id) or (not k and complete)) and removed < 4 then
-        safe(omsi.traffic.remove, b.id)
+      if ((k and present[k] ~= b.id) or (not k and complete)) and removed < (exact and 1 or 4) then
+        local id = b.id
+        if exact and omsi.after then omsi.after(0, function() safe(omsi.traffic.remove, id) end)
+        else safe(omsi.traffic.remove, id) end
         removed = removed + 1
       end
     end
   end
+  -- The exact Chrono schedule is now the sole source of native AI departures.
+  -- Attempting to spawn an additional 3D bus from a Lua callback can exceed
+  -- openOMSI's plugin time budget, and can duplicate native departures.
+  if exact then return end
   local due = {}
   for k, t in pairs(plan) do
     -- Let the native scheduler have the first opportunity; only start a missing bus close
@@ -209,7 +220,7 @@ end
 
 function M.keep_off(line, tour)
   local k = tour_key(line, tour)
-  if k ~= off_key then off_key, wait = k, 0 end
+  if k ~= off_key then off_key, wait, cached_plan = k, 0, nil end
 end
 
 function M.stop()
