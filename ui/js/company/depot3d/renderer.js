@@ -911,7 +911,7 @@ export class DepotRenderer {
 
   /** The ray under a point of the canvas (CSS pixels): its origin and direction. */
   ray(x, y) {
-    const { vp } = this.matrices();
+    const vp = this.drawnVP || this.matrices().vp;
     const inv = inverse(vp);
     const nx = (x / this.size.w) * 2 - 1;
     const ny = 1 - (y / this.size.h) * 2;
@@ -982,6 +982,7 @@ export class DepotRenderer {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
     const { vp } = this.matrices();
+    this.drawnVP = vp;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);

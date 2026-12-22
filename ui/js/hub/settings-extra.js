@@ -27,7 +27,7 @@ import { ImportSavesPanel } from '../setup.js';
 const pct = (v) => `${Math.round(v * 100)} %`;
 
 /** The language names as each language writes its own. */
-export const LANGUAGE_NAMES = { en: 'English', de: 'Deutsch', fr: 'Français', nl: 'Nederlands', pl: 'Polski', ru: 'Русский', uk: 'Українська', cs: 'Čeština', it: 'Italiano', es: 'Español' };
+export const LANGUAGE_NAMES = { "pt-PT": "Português (Portugal)", en: 'English', de: 'Deutsch', fr: 'Français', nl: 'Nederlands', pl: 'Polski', ru: 'Русский', uk: 'Українська', cs: 'Čeština', it: 'Italiano', es: 'Español' };
 
 export const SETTINGS_TABS = [
   {

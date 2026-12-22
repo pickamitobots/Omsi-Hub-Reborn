@@ -90,6 +90,7 @@ pub const TABLES: &[(&str, &str)] = &[
     ("openomsi-settings.yml", include_str!("../locales/openomsi-settings.yml")),
     ("planning-studio.yml", include_str!("../locales/planning-studio.yml")),
     ("privacy.yml", include_str!("../locales/privacy.yml")),
+    ("pt-pt.yml", include_str!("../locales/pt-pt.yml")),
     ("rename.yml", include_str!("../locales/rename.yml")),
     ("ritkaart.yml", include_str!("../locales/ritkaart.yml")),
     ("rosterflow-beta66.yml", include_str!("../locales/rosterflow-beta66.yml")),
@@ -209,6 +210,11 @@ pub fn languages() -> Vec<String> {
     if !out.iter().any(|l| l == "en") {
         out.insert(0, "en".into());
     }
+    // Reborn's European Portuguese is a growing translation. Untranslated keys still
+    // use English, rather than hiding the language or substituting Brazilian Portuguese.
+    if !out.iter().any(|l| l.eq_ignore_ascii_case("pt-PT")) {
+        out.push("pt-PT".into());
+    }
     out
 }
 
@@ -245,6 +251,7 @@ mod tests {
         for lang in ["nl", "de", "fr", "ru", "uk", "pl", "es"] {
             let table = texts(lang);
             for (name, t) in TABLES {
+                if *name == "pt-pt.yml" { continue; }
                 for (key, _) in parse(t) {
                     match table.get(&key) {
                         Some(tr) if !tr.trim().is_empty() && holes(tr) == holes(&key) => {}
@@ -256,6 +263,20 @@ mod tests {
         }
         missing.dedup();
         assert!(missing.is_empty(), "{} texts:\n{}", missing.len(), missing.join("\n"));
+    }
+
+    #[test]
+    fn european_portuguese_is_selectable_and_preserves_placeholders() {
+        let tr = texts("pt-PT");
+        assert!(super::languages().iter().any(|l| l == "pt-PT"));
+        assert_eq!(tr.get("Bus").map(String::as_str), Some("Autocarro"));
+        assert_eq!(tr.get("Depot").map(String::as_str), Some("Recolha"));
+        assert!(tr.len() >= 250);
+        fn holes(s: &str) -> Vec<&str> {
+            let mut h: Vec<_> = s.match_indices("%{").filter_map(|(i, _)| s[i..].find('}').map(|e| &s[i..i+e+1])).collect();
+            h.sort(); h
+        }
+        for (k,v) in tr { assert!(!v.trim().is_empty() && holes(&k)==holes(&v), "{k}: {v}"); }
     }
 
     /// Every file of the folder is in `TABLES` (a new one is taken in too), each a table.

@@ -1,0 +1,1228 @@
+_version: 2
+# Omsi-Hub Reborn — European Portuguese. Untranslated keys use English.
+"All":
+  pt-PT: "Todos"
+"Bus":
+  pt-PT: "Autocarro"
+"Buses":
+  pt-PT: "Autocarros"
+"Continue":
+  pt-PT: "Continuar"
+"Custom":
+  pt-PT: "Personalizado"
+"Date":
+  pt-PT: "Data"
+"Drive":
+  pt-PT: "Conduzir"
+"Driver":
+  pt-PT: "Motorista"
+"Drivers":
+  pt-PT: "Motoristas"
+"Duty":
+  pt-PT: "Serviço"
+"Free drive":
+  pt-PT: "Condução livre"
+"High":
+  pt-PT: "Alta"
+"Level":
+  pt-PT: "Nível"
+"Line":
+  pt-PT: "Linha"
+"Lines":
+  pt-PT: "Linhas"
+"Low":
+  pt-PT: "Baixa"
+"Medium":
+  pt-PT: "Média"
+"More":
+  pt-PT: "Mais"
+"Name":
+  pt-PT: "Nome"
+"Never":
+  pt-PT: "Nunca"
+"Odometer":
+  pt-PT: "Quilometragem"
+"Open":
+  pt-PT: "Abrir"
+"Passengers":
+  pt-PT: "Passageiros"
+"Quality":
+  pt-PT: "Qualidade"
+"Remove":
+  pt-PT: "Remover"
+"Route":
+  pt-PT: "Percurso"
+"Time":
+  pt-PT: "Hora"
+"Timetable":
+  pt-PT: "Horário"
+"To":
+  pt-PT: "Até"
+"Tour":
+  pt-PT: "Chapa"
+"Trip":
+  pt-PT: "Viagem"
+"Zoom in":
+  pt-PT: "Ampliar"
+"Zoom out":
+  pt-PT: "Reduzir"
+"Automatic":
+  pt-PT: "Automático"
+"Free":
+  pt-PT: "Livre"
+"Now":
+  pt-PT: "Agora"
+"Page":
+  pt-PT: "Página"
+"Save":
+  pt-PT: "Guardar"
+"Saved":
+  pt-PT: "Guardado"
+"Trips":
+  pt-PT: "Viagens"
+"Vehicles":
+  pt-PT: "Veículos"
+"Warning":
+  pt-PT: "Aviso"
+"School runs":
+  pt-PT: "Serviços escolares"
+"Workshop run":
+  pt-PT: "Ida à oficina"
+"Rail replacement":
+  pt-PT: "Serviço de substituição ferroviária"
+"Special service":
+  pt-PT: "Serviço especial"
+"Other traffic":
+  pt-PT: "Outro trânsito"
+"Working days":
+  pt-PT: "Dias úteis"
+"Saturdays":
+  pt-PT: "Sábados"
+"Sundays and holidays":
+  pt-PT: "Domingos e feriados"
+"Maintenance":
+  pt-PT: "Manutenção"
+"Battery":
+  pt-PT: "Bateria"
+"From above":
+  pt-PT: "Vista de cima"
+"Reset the view":
+  pt-PT: "Repor a vista"
+"Drag to turn, right-drag to move, scroll to zoom":
+  pt-PT: "Arraste para rodar, arraste com o botão direito para mover e use a roda para ampliar"
+"Shadows, smooth edges, full sharpness":
+  pt-PT: "Sombras, contornos suaves e nitidez máxima"
+"Softer shadows, a little less sharp":
+  pt-PT: "Sombras mais suaves e nitidez reduzida"
+"No shadows or trees: for slower computers":
+  pt-PT: "Sem sombras nem árvores: para computadores mais lentos"
+"Now: high":
+  pt-PT: "Atual: alta"
+"Now: medium":
+  pt-PT: "Atual: média"
+"Now: low":
+  pt-PT: "Atual: baixa"
+"Stop":
+  pt-PT: "Parar"
+"Turn":
+  pt-PT: "Rodar"
+"Pull down":
+  pt-PT: "Demolir"
+"Sure? Pull it down":
+  pt-PT: "Tem a certeza? Demolir"
+"More land":
+  pt-PT: "Mais terreno"
+"Click to put it down, R to turn it, Esc to stop":
+  pt-PT: "Clique para colocar, R para rodar, Esc para cancelar"
+"Drag to move, scroll to zoom":
+  pt-PT: "Arraste para mover e use a roda para ampliar"
+"Move it where it fits: it costs nothing.":
+  pt-PT: "Mova para um local onde caiba: é gratuito."
+"Put it down where it fits, its lane kept free.":
+  pt-PT: "Coloque num local onde caiba, mantendo a via de acesso livre."
+"It does not fit on your land here: put it elsewhere or buy more land.":
+  pt-PT: "Não cabe neste terreno: coloque noutro local ou compre mais terreno."
+"It would block the way in from the gate.":
+  pt-PT: "Bloquearia o acesso ao portão."
+"Something stands there already.":
+  pt-PT: "Já existe algo nesse local."
+"Keep the lanes in front of the buildings and spaces free.":
+  pt-PT: "Mantenha livres as vias de acesso aos edifícios e lugares."
+"This is not put down on the yard.":
+  pt-PT: "Não está colocado na recolha."
+"That is not there any more.":
+  pt-PT: "Já não se encontra nesse local."
+"Building work is under way on it.":
+  pt-PT: "As obras estão em curso."
+"A bus is being worked on in it.":
+  pt-PT: "Está um autocarro em manutenção nesse local."
+"There is no more land to buy here.":
+  pt-PT: "Não há mais terreno disponível para compra."
+"There is no room for it on the yard: buy more land.":
+  pt-PT: "Não há espaço na recolha: compre mais terreno."
+"It has been pulled down.":
+  pt-PT: "Foi demolido."
+"The land is yours: the yard is bigger.":
+  pt-PT: "O terreno é seu: a recolha foi ampliada."
+"%{m} m more land beside the yard, yours at once":
+  pt-PT: "Mais %{m} m de terreno junto à recolha, disponíveis imediatamente"
+"Click a parking space or another bus to swap places":
+  pt-PT: "Clique num lugar de estacionamento ou noutro autocarro para trocar de lugar"
+"Installed exterior":
+  pt-PT: "Modelo exterior instalado"
+"Some textures missing":
+  pt-PT: "Algumas texturas em falta"
+"Installed model unavailable":
+  pt-PT: "Modelo instalado indisponível"
+"Loading installed model":
+  pt-PT: "A carregar o modelo instalado"
+"Original models":
+  pt-PT: "Modelos originais"
+"Unavailable":
+  pt-PT: "Indisponíveis"
+"Move bus":
+  pt-PT: "Mover autocarro"
+"Parking space":
+  pt-PT: "Lugar de estacionamento"
+"Choose parking space":
+  pt-PT: "Escolher lugar de estacionamento"
+"Block":
+  pt-PT: "Bloco"
+"Move":
+  pt-PT: "Mover"
+"Cancel":
+  pt-PT: "Cancelar"
+"Confirm":
+  pt-PT: "Confirmar"
+"OK":
+  pt-PT: "OK"
+"Yes":
+  pt-PT: "Sim"
+"No":
+  pt-PT: "Não"
+"Scrap":
+  pt-PT: "Enviar para a sucata"
+"Scrap bus":
+  pt-PT: "Enviar autocarro para a sucata"
+"Scrap vehicle":
+  pt-PT: "Enviar veículo para a sucata"
+"Fleet number":
+  pt-PT: "Número de frota"
+"Fleet numbers":
+  pt-PT: "Números de frota"
+"The bus's fleet number: type your own, or leave it empty for the automatic one.":
+  pt-PT: "Número de frota do autocarro: introduza o seu ou deixe em branco para atribuição automática."
+"A fleet number has at most 12 characters.":
+  pt-PT: "O número de frota pode ter, no máximo, 12 caracteres."
+"Another bus of the fleet has this number.":
+  pt-PT: "Outro autocarro da frota tem este número."
+"%{name} is founded. Build your depot, add a line, buy a bus and hire drivers.":
+  pt-PT: "A empresa %{name} foi fundada. Construa a recolha, adicione uma linha, compre um autocarro e contrate motoristas."
+"%{lanes} lanes: washes %{n} buses a night":
+  pt-PT: "%{lanes} vias: lavagem de %{n} autocarros por noite"
+"Building credit: what your company was given to build its first depot with, spent before your cash":
+  pt-PT: "Crédito de construção: atribuído à empresa para construir a primeira recolha, utilizado antes do dinheiro em caixa"
+"Building credit left":
+  pt-PT: "Crédito de construção restante"
+"Your land is empty: build parking spaces, a workshop, a diesel station and offices to start with.":
+  pt-PT: "O terreno está vazio: comece por construir estacionamento, uma oficina, um posto de gasóleo e escritórios."
+"Build the %{area} first":
+  pt-PT: "Construa primeiro: %{area}"
+"%{days} days of work":
+  pt-PT: "%{days} dias de obras"
+"This is there already.":
+  pt-PT: "Já existe."
+"Build the area first.":
+  pt-PT: "Construa primeiro a área."
+"Fuel and power bought outside the depot":
+  pt-PT: "Combustível e energia adquiridos fora da recolha"
+"Fuel and power the depot saved":
+  pt-PT: "Combustível e energia poupados na recolha"
+"What can be added":
+  pt-PT: "Melhorias disponíveis"
+"Added":
+  pt-PT: "Adicionado"
+"Wait for the building work on this area":
+  pt-PT: "Aguarde pela conclusão das obras nesta área"
+"The depot's look":
+  pt-PT: "Aspeto da recolha"
+"Choose the look":
+  pt-PT: "Escolher o aspeto"
+"Walls":
+  pt-PT: "Paredes"
+"Roofs":
+  pt-PT: "Telhados"
+"Trims":
+  pt-PT: "Acabamentos"
+"Default":
+  pt-PT: "Predefinição"
+"Walls of":
+  pt-PT: "Paredes de"
+"Steel cladding":
+  pt-PT: "Revestimento de aço"
+"Brick":
+  pt-PT: "Tijolo"
+"Plaster":
+  pt-PT: "Reboco"
+"Lights and cameras":
+  pt-PT: "Iluminação e câmaras"
+"Carports":
+  pt-PT: "Estacionamento coberto"
+"Parking hall":
+  pt-PT: "Pavilhão de estacionamento"
+"Paint booth":
+  pt-PT: "Cabina de pintura"
+"Inspection lane":
+  pt-PT: "Linha de inspeção"
+"Tyre store":
+  pt-PT: "Armazém de pneus"
+"Wash gantries":
+  pt-PT: "Pórticos de lavagem"
+"Interior cleaning":
+  pt-PT: "Limpeza interior"
+"Underbody wash":
+  pt-PT: "Lavagem do chassis"
+"Water recycling":
+  pt-PT: "Reciclagem de água"
+"Bulk tank":
+  pt-PT: "Depósito de combustível"
+"AdBlue dispenser":
+  pt-PT: "Posto de AdBlue"
+"Canteen":
+  pt-PT: "Cantina"
+"Control room":
+  pt-PT: "Sala de controlo"
+"Training room":
+  pt-PT: "Sala de formação"
+"Solar roof":
+  pt-PT: "Telhado solar"
+"The staff feel safer, the buses are daubed on less":
+  pt-PT: "Os funcionários sentem-se mais seguros e há menos vandalismo nos autocarros"
+"The buses stand dry: they stay clean longer":
+  pt-PT: "Os autocarros ficam abrigados e mantêm-se limpos durante mais tempo"
+"The buses stand indoors: they stay clean much longer":
+  pt-PT: "Os autocarros ficam em recinto fechado e mantêm-se limpos durante muito mais tempo"
+"Liveries painted in house: 30 % cheaper":
+  pt-PT: "Pinturas feitas na empresa: menos 30 % de custo"
+"Repairs found sooner: 15 % cheaper":
+  pt-PT: "Avarias detetadas mais cedo: reparações 15 % mais baratas"
+"Repairs and overhauls 7 % cheaper":
+  pt-PT: "Reparações e revisões 7 % mais baratas"
+"Every lane washes four times the buses a night":
+  pt-PT: "Cada via lava quatro vezes mais autocarros por noite"
+"A wash cleans inside too: it does more":
+  pt-PT: "A lavagem inclui também limpeza interior"
+"The buses stay clean longer":
+  pt-PT: "Os autocarros mantêm-se limpos durante mais tempo"
+"The wash lanes cost 40 % less to keep":
+  pt-PT: "As vias de lavagem custam menos 40 % em manutenção"
+"Diesel bought in bulk: 3 % cheaper at the depot":
+  pt-PT: "Gasóleo comprado a granel: 3 % mais barato na recolha"
+"No detours for AdBlue: 1 % cheaper at the depot":
+  pt-PT: "Sem desvios para abastecer AdBlue: 1 % mais barato na recolha"
+"The staff are more satisfied":
+  pt-PT: "Os funcionários estão mais satisfeitos"
+"The service watched: the passengers notice":
+  pt-PT: "O serviço é monitorizado: os passageiros notam a diferença"
+"The staff are a little more satisfied":
+  pt-PT: "Os funcionários estão um pouco mais satisfeitos"
+"Power for the chargers 8 % cheaper":
+  pt-PT: "Energia para carregadores 8 % mais barata"
+"Plan":
+  pt-PT: "Planta"
+"The depot at a glance":
+  pt-PT: "Resumo da recolha"
+"Buses tonight":
+  pt-PT: "Autocarros esta noite"
+"On the yard":
+  pt-PT: "Na recolha"
+"In the street":
+  pt-PT: "Na rua"
+"Upkeep a month":
+  pt-PT: "Manutenção mensal"
+"level %{n}":
+  pt-PT: "nível %{n}"
+"%{what} ready %{date}":
+  pt-PT: "%{what} disponível em %{date}"
+"%{need} buses for %{has} spaces":
+  pt-PT: "%{need} autocarros para %{has} lugares"
+"How do you want to play?":
+  pt-PT: "Como pretende jogar?"
+"Your own company in a time of its own, or one run together with others.":
+  pt-PT: "A sua própria empresa, com tempo próprio, ou uma empresa gerida em conjunto."
+"Singleplayer":
+  pt-PT: "Um jogador"
+"Multiplayer":
+  pt-PT: "Multijogador"
+"Found and run your own companies, in a time of their own that runs while you play.":
+  pt-PT: "Funde e gira as suas próprias empresas, cujo tempo avança enquanto joga."
+"Run a company together on a server: an owner, planners and drivers who take its duties.":
+  pt-PT: "Gira uma empresa em conjunto num servidor: proprietário, planeadores e motoristas que cumprem os serviços."
+"Coming later":
+  pt-PT: "Em breve"
+"Multiplayer companies come in a later version.":
+  pt-PT: "As empresas multijogador estarão disponíveis numa versão futura."
+"1 company on this computer":
+  pt-PT: "1 empresa neste computador"
+"%{n} companies on this computer":
+  pt-PT: "%{n} empresas neste computador"
+"Play mode":
+  pt-PT: "Modo de jogo"
+"Found your first company":
+  pt-PT: "Fundar a primeira empresa"
+"You have no company yet: give it a name, colours, a map and a depot.":
+  pt-PT: "Ainda não tem uma empresa: atribua um nome, cores, mapa e recolha."
+"Choose the company to open, or found a new one.":
+  pt-PT: "Escolha uma empresa para abrir ou funde uma nova."
+"New company":
+  pt-PT: "Nova empresa"
+"Its name, colours, map and depot":
+  pt-PT: "Nome, cores, mapa e recolha"
+"Other company":
+  pt-PT: "Outra empresa"
+"Delete this company":
+  pt-PT: "Eliminar esta empresa"
+"Switch to the dark mode":
+  pt-PT: "Mudar para o modo escuro"
+"Switch to the light mode":
+  pt-PT: "Mudar para o modo claro"
+"Home":
+  pt-PT: "Início"
+"Settings":
+  pt-PT: "Definições"
+"Back":
+  pt-PT: "Voltar"
+"Bus company":
+  pt-PT: "Empresa de autocarros"
+"Online":
+  pt-PT: "Online"
+"Offline":
+  pt-PT: "Offline"
+"Editor":
+  pt-PT: "Editor"
+"Editors":
+  pt-PT: "Editores"
+"General":
+  pt-PT: "Geral"
+"Language":
+  pt-PT: "Idioma"
+"Look":
+  pt-PT: "Aspeto"
+"Launcher size":
+  pt-PT: "Tamanho da interface"
+"Animations":
+  pt-PT: "Animações"
+"Accent colour":
+  pt-PT: "Cor de destaque"
+"Dark mode":
+  pt-PT: "Modo escuro"
+"Bus stop signs":
+  pt-PT: "Sinais de paragem"
+"Units":
+  pt-PT: "Unidades"
+"Metric (km/h, km)":
+  pt-PT: "Métrico (km/h, km)"
+"Imperial (mph, miles)":
+  pt-PT: "Imperial (mph, milhas)"
+"Company layout":
+  pt-PT: "Disposição da empresa"
+"Sidebar":
+  pt-PT: "Barra lateral"
+"Command palette":
+  pt-PT: "Paleta de comandos"
+"Start the tour":
+  pt-PT: "Iniciar visita guiada"
+"Privacy Statement":
+  pt-PT: "Declaração de privacidade"
+"Phone & tablet":
+  pt-PT: "Telemóvel e tablet"
+"Other languages":
+  pt-PT: "Outros idiomas"
+"English":
+  pt-PT: "Inglês"
+"Portuguese":
+  pt-PT: "Português"
+"Portuguese (Portugal)":
+  pt-PT: "Português (Portugal)"
+"French":
+  pt-PT: "Francês"
+"German":
+  pt-PT: "Alemão"
+"Spanish":
+  pt-PT: "Espanhol"
+"Dutch":
+  pt-PT: "Neerlandês"
+"Polish":
+  pt-PT: "Polaco"
+"Russian":
+  pt-PT: "Russo"
+"Ukrainian":
+  pt-PT: "Ucraniano"
+"Next":
+  pt-PT: "Seguinte"
+"Skip":
+  pt-PT: "Ignorar"
+"Browse":
+  pt-PT: "Procurar"
+"Game folders":
+  pt-PT: "Pastas do jogo"
+"OMSI 2 folder":
+  pt-PT: "Pasta do OMSI 2"
+"openOMSI folder":
+  pt-PT: "Pasta do openOMSI"
+"Where are openOMSI and OMSI 2?":
+  pt-PT: "Onde estão o openOMSI e o OMSI 2?"
+"Use these folders":
+  pt-PT: "Utilizar estas pastas"
+"Use this folder":
+  pt-PT: "Utilizar esta pasta"
+"Choose your openOMSI and OMSI 2 folders first.":
+  pt-PT: "Escolha primeiro as pastas do openOMSI e do OMSI 2."
+"Choose your openOMSI folder first":
+  pt-PT: "Escolha primeiro a pasta do openOMSI"
+"Continue locally without sync":
+  pt-PT: "Continuar localmente sem sincronização"
+"Sign in, or play locally?":
+  pt-PT: "Iniciar sessão ou jogar localmente?"
+"Sign in":
+  pt-PT: "Iniciar sessão"
+"Sign out":
+  pt-PT: "Terminar sessão"
+"Companies":
+  pt-PT: "Empresas"
+"Careers":
+  pt-PT: "Carreiras"
+"Own lines":
+  pt-PT: "Linhas próprias"
+"Depot files":
+  pt-PT: "Ficheiros HOF"
+"Your saves from the old Omsi-Hub":
+  pt-PT: "Dados guardados do Omsi-Hub antigo"
+"Copy them":
+  pt-PT: "Copiar dados"
+"Copying.":
+  pt-PT: "A copiar."
+"Controllers":
+  pt-PT: "Controlos"
+"Game controllers":
+  pt-PT: "Controladores de jogo"
+"Updates":
+  pt-PT: "Atualizações"
+"Update now":
+  pt-PT: "Atualizar agora"
+"What's new":
+  pt-PT: "Novidades"
+"Install updates without asking from now on":
+  pt-PT: "Instalar atualizações automaticamente a partir de agora"
+"Open on GitHub":
+  pt-PT: "Abrir no GitHub"
+"Loading...":
+  pt-PT: "A carregar..."
+"Loading the bus.":
+  pt-PT: "A carregar o autocarro."
+"Welcome to Omsi-Hub":
+  pt-PT: "Bem-vindo ao Omsi-Hub"
+"Choose a weather preset":
+  pt-PT: "Escolher predefinição meteorológica"
+"Continue last game":
+  pt-PT: "Continuar o último jogo"
+"Favourites only":
+  pt-PT: "Apenas favoritos"
+"No bus found":
+  pt-PT: "Nenhum autocarro encontrado"
+"No starred bus":
+  pt-PT: "Nenhum autocarro favorito"
+"Change bus":
+  pt-PT: "Alterar autocarro"
+"Model test":
+  pt-PT: "Teste do modelo"
+"Year":
+  pt-PT: "Ano"
+"Entry points":
+  pt-PT: "Pontos de entrada"
+"The map's first entry point":
+  pt-PT: "Primeiro ponto de entrada do mapa"
+"Click an entry point on the map to start there.":
+  pt-PT: "Clique num ponto de entrada no mapa para começar nesse local."
+"Earlier":
+  pt-PT: "Anterior"
+"Reading the buses. {done} of {total}":
+  pt-PT: "A ler os autocarros. {done} de {total}"
+"Start screen":
+  pt-PT: "Ecrã inicial"
+"Dashboard":
+  pt-PT: "Painel de controlo"
+"Agenda":
+  pt-PT: "Agenda"
+"Inbox":
+  pt-PT: "Caixa de entrada"
+"Overview":
+  pt-PT: "Resumo"
+"At a glance":
+  pt-PT: "Visão geral"
+"Operations":
+  pt-PT: "Operações"
+"People":
+  pt-PT: "Pessoas"
+"Business":
+  pt-PT: "Negócio"
+"Company":
+  pt-PT: "Empresa"
+"Planning":
+  pt-PT: "Planeamento"
+"Map":
+  pt-PT: "Mapa"
+"Maps":
+  pt-PT: "Mapas"
+"Fleet":
+  pt-PT: "Frota"
+"Fleet map":
+  pt-PT: "Mapa da frota"
+"Staff":
+  pt-PT: "Funcionários"
+"Finances":
+  pt-PT: "Finanças"
+"Concessions":
+  pt-PT: "Concessões"
+"Contracts":
+  pt-PT: "Contratos"
+"Reputation":
+  pt-PT: "Reputação"
+"Career":
+  pt-PT: "Carreira"
+"Depot":
+  pt-PT: "Recolha"
+"Workshop":
+  pt-PT: "Oficina"
+"Research":
+  pt-PT: "Investigação"
+"Statistics":
+  pt-PT: "Estatísticas"
+"Rankings":
+  pt-PT: "Classificações"
+"Dealer":
+  pt-PT: "Concessionário"
+"Bus dealer":
+  pt-PT: "Concessionário de autocarros"
+"Advertising":
+  pt-PT: "Publicidade"
+"Take a loan":
+  pt-PT: "Pedir empréstimo"
+"Make a new line":
+  pt-PT: "Criar nova linha"
+"Train drivers":
+  pt-PT: "Formar motoristas"
+"My duties":
+  pt-PT: "Os meus serviços"
+"Show the report":
+  pt-PT: "Ver relatório"
+"Search":
+  pt-PT: "Pesquisar"
+"Search...":
+  pt-PT: "Pesquisar..."
+"Search or jump to...":
+  pt-PT: "Pesquisar ou ir para..."
+"Search or jump to.":
+  pt-PT: "Pesquisar ou ir para."
+"Search pages and actions (Ctrl+K)":
+  pt-PT: "Pesquisar páginas e ações (Ctrl+K)"
+"Hide the sidebar (Ctrl+B)":
+  pt-PT: "Ocultar barra lateral (Ctrl+B)"
+"Show the sidebar (Ctrl+B)":
+  pt-PT: "Mostrar barra lateral (Ctrl+B)"
+"Collapse the sidebar":
+  pt-PT: "Recolher barra lateral"
+"Company settings":
+  pt-PT: "Definições da empresa"
+"Company time":
+  pt-PT: "Hora da empresa"
+"Company time: %{now}":
+  pt-PT: "Hora da empresa: %{now}"
+"Company day":
+  pt-PT: "Dia da empresa"
+"Simulate":
+  pt-PT: "Simular"
+"Simulate to tomorrow":
+  pt-PT: "Simular até amanhã"
+"Simulate until %{time}":
+  pt-PT: "Simular até %{time}"
+"Simulate until it opens":
+  pt-PT: "Simular até abrir"
+"Simulating the company's time.":
+  pt-PT: "A simular o tempo da empresa."
+"Stop the clock":
+  pt-PT: "Parar o relógio"
+"Run the clock":
+  pt-PT: "Avançar o relógio"
+"Back to now":
+  pt-PT: "Voltar ao presente"
+"Cash":
+  pt-PT: "Saldo"
+"Balance":
+  pt-PT: "Saldo"
+"Cash afterwards":
+  pt-PT: "Saldo após operação"
+"Cash and reputation":
+  pt-PT: "Saldo e reputação"
+"Fleet value":
+  pt-PT: "Valor da frota"
+"Fleet value by age":
+  pt-PT: "Valor da frota por idade"
+"Costs a month":
+  pt-PT: "Custos mensais"
+"Cost":
+  pt-PT: "Custo"
+"Income":
+  pt-PT: "Receitas"
+"Expenses":
+  pt-PT: "Despesas"
+"Profit":
+  pt-PT: "Lucro"
+"Loss":
+  pt-PT: "Prejuízo"
+"This month":
+  pt-PT: "Este mês"
+"Last month":
+  pt-PT: "Mês passado"
+"Today":
+  pt-PT: "Hoje"
+"Tomorrow":
+  pt-PT: "Amanhã"
+"Yesterday":
+  pt-PT: "Ontem"
+"Read":
+  pt-PT: "Lido"
+"Unread":
+  pt-PT: "Por ler"
+"Mark as read":
+  pt-PT: "Marcar como lido"
+"Delete read":
+  pt-PT: "Eliminar mensagens lidas"
+"Full buses":
+  pt-PT: "Autocarros lotados"
+"Passenger complaints":
+  pt-PT: "Reclamações dos passageiros"
+"Traffic fines":
+  pt-PT: "Multas de trânsito"
+"Service due":
+  pt-PT: "Revisão necessária"
+"While you were away":
+  pt-PT: "Durante a sua ausência"
+"New buses":
+  pt-PT: "Autocarros novos"
+"Used buses":
+  pt-PT: "Autocarros usados"
+"Used bus centre":
+  pt-PT: "Centro de autocarros usados"
+"Bus bought":
+  pt-PT: "Autocarro comprado"
+"Bus sold":
+  pt-PT: "Autocarro vendido"
+"Bus %{bus} is due for its service":
+  pt-PT: "O autocarro %{bus} precisa de revisão"
+"Bus %{bus} broke down":
+  pt-PT: "O autocarro %{bus} avariou"
+"Bus %{bus} had an accident":
+  pt-PT: "O autocarro %{bus} teve um acidente"
+"Bus %{bus} runs late":
+  pt-PT: "O autocarro %{bus} está atrasado"
+"Buses in the workshop":
+  pt-PT: "Autocarros na oficina"
+"Buses in repair":
+  pt-PT: "Autocarros em reparação"
+"Buses running late":
+  pt-PT: "Autocarros atrasados"
+"Buses in poor condition":
+  pt-PT: "Autocarros em mau estado"
+"Buses cleaned last night":
+  pt-PT: "Autocarros limpos na noite passada"
+"Buy":
+  pt-PT: "Comprar"
+"Sell":
+  pt-PT: "Vender"
+"Buy for %{amount}":
+  pt-PT: "Comprar por %{amount}"
+"Buy %{n} for %{amount}":
+  pt-PT: "Comprar %{n} por %{amount}"
+"Buy a bus at the dealer":
+  pt-PT: "Comprar um autocarro no concessionário"
+"Buy outright":
+  pt-PT: "Comprar a pronto"
+"Buy outright, %{amount}":
+  pt-PT: "Comprar a pronto, %{amount}"
+"Buy with a loan":
+  pt-PT: "Comprar com empréstimo"
+"Buying buses":
+  pt-PT: "Comprar autocarros"
+"Buyer":
+  pt-PT: "Comprador"
+"Seller":
+  pt-PT: "Vendedor"
+"Lease":
+  pt-PT: "Leasing"
+"Lease or rent":
+  pt-PT: "Leasing ou aluguer"
+"Lease for %{amount} a month":
+  pt-PT: "Leasing por %{amount} por mês"
+"Leased":
+  pt-PT: "Em leasing"
+"Rent":
+  pt-PT: "Alugar"
+"Rent one":
+  pt-PT: "Alugar um"
+"Rent for %{n} days":
+  pt-PT: "Alugar por %{n} dias"
+"Rented":
+  pt-PT: "Alugado"
+"Rental":
+  pt-PT: "Aluguer"
+"Delivery":
+  pt-PT: "Entrega"
+"Quick delivery":
+  pt-PT: "Entrega rápida"
+"Regular: a working week":
+  pt-PT: "Normal: uma semana útil"
+"Quick: at once (+%{amount} a bus)":
+  pt-PT: "Rápida: imediata (+%{amount} por autocarro)"
+"New customer":
+  pt-PT: "Novo cliente"
+"Known customer":
+  pt-PT: "Cliente conhecido"
+"Regular customer":
+  pt-PT: "Cliente habitual"
+"Preferred partner":
+  pt-PT: "Parceiro preferencial"
+"The dealer's discount (%{n} %)":
+  pt-PT: "Desconto do concessionário (%{n} %)"
+"New price":
+  pt-PT: "Preço em novo"
+"Used":
+  pt-PT: "Usado"
+"New":
+  pt-PT: "Novo"
+"Condition":
+  pt-PT: "Estado"
+"Age":
+  pt-PT: "Idade"
+"Manufacturer":
+  pt-PT: "Fabricante"
+"Model":
+  pt-PT: "Modelo"
+"Bus type":
+  pt-PT: "Tipo de autocarro"
+"Bus options":
+  pt-PT: "Opções do autocarro"
+"Bus categories and regions":
+  pt-PT: "Categorias e regiões dos autocarros"
+"Your vehicles":
+  pt-PT: "Os seus veículos"
+"Livery":
+  pt-PT: "Pintura"
+"Liveries":
+  pt-PT: "Pinturas"
+"Livery studio":
+  pt-PT: "Estúdio de pintura"
+"Livery editor":
+  pt-PT: "Editor de pinturas"
+"New livery":
+  pt-PT: "Nova pintura"
+"Paint a new livery":
+  pt-PT: "Criar nova pintura"
+"Paint a livery of your own":
+  pt-PT: "Criar uma pintura própria"
+"Painting":
+  pt-PT: "Pintura"
+"Painting a bus":
+  pt-PT: "Pintar um autocarro"
+"Painting in the livery chosen":
+  pt-PT: "Pintura com o esquema escolhido"
+"Number plate":
+  pt-PT: "Matrícula"
+"Registration":
+  pt-PT: "Matrícula"
+"Mileage":
+  pt-PT: "Quilometragem"
+"Capacity":
+  pt-PT: "Lotação"
+"Seats":
+  pt-PT: "Lugares sentados"
+"Standing":
+  pt-PT: "Lugares de pé"
+"Doors":
+  pt-PT: "Portas"
+"Price":
+  pt-PT: "Preço"
+"Quantity":
+  pt-PT: "Quantidade"
+"Payment":
+  pt-PT: "Pagamento"
+"Loan":
+  pt-PT: "Empréstimo"
+"Loans":
+  pt-PT: "Empréstimos"
+"Loan contract":
+  pt-PT: "Contrato de empréstimo"
+"Loan paid off":
+  pt-PT: "Empréstimo liquidado"
+"Sign the contract":
+  pt-PT: "Assinar contrato"
+"Contract":
+  pt-PT: "Contrato"
+"Fuel":
+  pt-PT: "Combustível"
+"Diesel":
+  pt-PT: "Gasóleo"
+"Fuel and energy":
+  pt-PT: "Combustível e energia"
+"Diesel station":
+  pt-PT: "Posto de gasóleo"
+"Charging points":
+  pt-PT: "Pontos de carregamento"
+"Charging yard":
+  pt-PT: "Parque de carregamento"
+"Charging":
+  pt-PT: "Carregamento"
+"Parking":
+  pt-PT: "Estacionamento"
+"Parking spaces":
+  pt-PT: "Lugares de estacionamento"
+"Workshops":
+  pt-PT: "Oficinas"
+"Workshop bays":
+  pt-PT: "Postos de trabalho da oficina"
+"Workshop and spare parts":
+  pt-PT: "Oficina e peças de substituição"
+"Repairs":
+  pt-PT: "Reparações"
+"Repair it":
+  pt-PT: "Reparar"
+"Repair done":
+  pt-PT: "Reparação concluída"
+"Service":
+  pt-PT: "Revisão"
+"Service it":
+  pt-PT: "Fazer revisão"
+"Service done":
+  pt-PT: "Revisão concluída"
+"Building":
+  pt-PT: "Construção"
+"Build":
+  pt-PT: "Construir"
+"Upgrade":
+  pt-PT: "Melhorar"
+"Expand":
+  pt-PT: "Ampliar"
+"Land":
+  pt-PT: "Terreno"
+"The depot from above":
+  pt-PT: "Vista aérea da recolha"
+"Depot building":
+  pt-PT: "Construção da recolha"
+"Depot editor":
+  pt-PT: "Editor de ficheiros HOF"
+"3D":
+  pt-PT: "3D"
+"2D":
+  pt-PT: "2D"
+"Add a line":
+  pt-PT: "Adicionar linha"
+"Add lines":
+  pt-PT: "Adicionar linhas"
+"New line":
+  pt-PT: "Nova linha"
+"Line editor":
+  pt-PT: "Editor de linhas"
+"Edit lines and timetables":
+  pt-PT: "Editar linhas e horários"
+"Delete line":
+  pt-PT: "Eliminar linha"
+"Save line":
+  pt-PT: "Guardar linha"
+"Line licence":
+  pt-PT: "Licença de linha"
+"Line not in service":
+  pt-PT: "Linha fora de serviço"
+"Service contracts":
+  pt-PT: "Contratos de serviço"
+"Start service":
+  pt-PT: "Iniciar serviço"
+"Start service.":
+  pt-PT: "Iniciar serviço."
+"Stop running this line":
+  pt-PT: "Suspender esta linha"
+"Lines and contracts":
+  pt-PT: "Linhas e contratos"
+"Lines in the shift":
+  pt-PT: "Linhas do turno"
+"Routes":
+  pt-PT: "Percursos"
+"stops":
+  pt-PT: "paragens"
+"Stop timetables":
+  pt-PT: "Horários nas paragens"
+"Start point":
+  pt-PT: "Ponto de partida"
+"Start duty":
+  pt-PT: "Iniciar serviço"
+"Start trip":
+  pt-PT: "Iniciar viagem"
+"Start":
+  pt-PT: "Iniciar"
+"Start again":
+  pt-PT: "Recomeçar"
+"Start right away":
+  pt-PT: "Iniciar imediatamente"
+"Duty card":
+  pt-PT: "Folha de serviço"
+"Print duty card":
+  pt-PT: "Imprimir folha de serviço"
+"Open the planning":
+  pt-PT: "Abrir planeamento"
+"Route of the duty":
+  pt-PT: "Percurso do serviço"
+"The duty as planned":
+  pt-PT: "Serviço planeado"
+"Bus and depot":
+  pt-PT: "Autocarro e recolha"
+"Sign on":
+  pt-PT: "Entrada ao serviço"
+"Sign off":
+  pt-PT: "Fim do serviço"
+"Length":
+  pt-PT: "Duração"
+"Before you start":
+  pt-PT: "Antes de começar"
+"Weather":
+  pt-PT: "Meteorologia"
+"As forecast (weather cycle)":
+  pt-PT: "Conforme a previsão (ciclo meteorológico)"
+"Day":
+  pt-PT: "Dia"
+"Days":
+  pt-PT: "Dias"
+"Week":
+  pt-PT: "Semana"
+"Month":
+  pt-PT: "Mês"
+"Date and time":
+  pt-PT: "Data e hora"
+"Time of day":
+  pt-PT: "Parte do dia"
+"Driver late":
+  pt-PT: "Motorista atrasado"
+"Drivers late":
+  pt-PT: "Motoristas atrasados"
+"Bus driver":
+  pt-PT: "Motorista de autocarro"
+"Bus drivers":
+  pt-PT: "Motoristas de autocarro"
+"Hire":
+  pt-PT: "Contratar"
+"Hire staff":
+  pt-PT: "Contratar funcionários"
+"Hire drivers":
+  pt-PT: "Contratar motoristas"
+"Hire employees":
+  pt-PT: "Contratar trabalhadores"
+"Hire and fire staff":
+  pt-PT: "Contratar e despedir funcionários"
+"Training":
+  pt-PT: "Formação"
+"Training centre":
+  pt-PT: "Centro de formação"
+"Trainee":
+  pt-PT: "Estagiário"
+"Trainee driver":
+  pt-PT: "Motorista em formação"
+"Salary":
+  pt-PT: "Salário"
+"Wages":
+  pt-PT: "Salários"
+"Holidays":
+  pt-PT: "Férias"
+"Sick":
+  pt-PT: "Doente"
+"On duty":
+  pt-PT: "Em serviço"
+"Off duty":
+  pt-PT: "Fora de serviço"
+"Delete":
+  pt-PT: "Eliminar"
+"Edit":
+  pt-PT: "Editar"
+"Rename":
+  pt-PT: "Renomear"
+"Add":
+  pt-PT: "Adicionar"
+"Create":
+  pt-PT: "Criar"
+"New driver":
+  pt-PT: "Novo motorista"
+"New profile":
+  pt-PT: "Novo perfil"
+"Choose your bus":
+  pt-PT: "Escolher autocarro"
+"Choose another bus":
+  pt-PT: "Escolher outro autocarro"
+"Choose a map first.":
+  pt-PT: "Escolha primeiro um mapa."
+"Choose a driver on the start page.":
+  pt-PT: "Escolha um motorista no ecrã inicial."
+"Choose a line.":
+  pt-PT: "Escolha uma linha."
+"Choose a line yourself":
+  pt-PT: "Escolher uma linha manualmente"
+"Choose a depot file":
+  pt-PT: "Escolher ficheiro HOF"
+"Choose how many buses.":
+  pt-PT: "Escolha quantos autocarros."
+"Choose a logo.":
+  pt-PT: "Escolha um logótipo."
+"Choose a logo picture":
+  pt-PT: "Escolher imagem do logótipo"
+"Logo":
+  pt-PT: "Logótipo"
+"Load":
+  pt-PT: "Carregar"
+"Save draft":
+  pt-PT: "Guardar rascunho"
+"Save as image":
+  pt-PT: "Guardar como imagem"
+"Saved profile":
+  pt-PT: "Perfil guardado"
+"Import":
+  pt-PT: "Importar"
+"Export":
+  pt-PT: "Exportar"
+"Import saves":
+  pt-PT: "Importar dados guardados"
+"Export diagnostics":
+  pt-PT: "Exportar diagnóstico"
+"Filter":
+  pt-PT: "Filtro"
+"Select":
+  pt-PT: "Selecionar"
+"Select all":
+  pt-PT: "Selecionar tudo"
+"Reset":
+  pt-PT: "Repor"
+"Hide":
+  pt-PT: "Ocultar"
+"Show":
+  pt-PT: "Mostrar"
+"Showroom":
+  pt-PT: "Exposição"
+"View in 3D":
+  pt-PT: "Ver em 3D"
+"Show the bus":
+  pt-PT: "Mostrar o autocarro"
+"Show the finances":
+  pt-PT: "Mostrar as finanças"
+"Show the whole network":
+  pt-PT: "Mostrar toda a rede"
+"Show the IBIS codes":
+  pt-PT: "Mostrar os códigos IBIS"
+"Ready":
+  pt-PT: "Pronto"
+"Ready to go":
+  pt-PT: "Pronto para partir"
+"Running":
+  pt-PT: "Em execução"
+"Running early: wait at the stop":
+  pt-PT: "Adiantado: aguarde na paragem"
+"Running late, doing my best":
+  pt-PT: "Atrasado, a fazer o possível"
+"Trip completed":
+  pt-PT: "Viagem concluída"
+"Trip ended":
+  pt-PT: "Viagem terminada"
+"Trips on time":
+  pt-PT: "Viagens pontuais"
+"Trip reports":
+  pt-PT: "Relatórios de viagem"
+"Report to control":
+  pt-PT: "Avisar a central"
+"Service operating normally":
+  pt-PT: "Serviço a funcionar normalmente"
+"Service control":
+  pt-PT: "Controlo de serviço"
+"Run service control":
+  pt-PT: "Gerir o controlo de serviço"
+"Service record":
+  pt-PT: "Histórico de serviço"
+"Test drive":
+  pt-PT: "Condução de teste"
+"Gameplay":
+  pt-PT: "Jogabilidade"
+"Display":
+  pt-PT: "Ecrã"
+"Keyboard & mouse":
+  pt-PT: "Teclado e rato"
+"Graphics":
+  pt-PT: "Gráficos"
+"Sound":
+  pt-PT: "Som"
+"Controls":
+  pt-PT: "Controlos"
+"Interface opacity":
+  pt-PT: "Opacidade da interface"
+"Mouse steering sensitivity":
+  pt-PT: "Sensibilidade da direção com o rato"
+"Interface grows with the window":
+  pt-PT: "A interface aumenta com a janela"
+"Sync the clock with the real time (locks the time)":
+  pt-PT: "Sincronizar o relógio com a hora real (bloqueia a hora)"
+"Sync the weather with METAR (locks the weather)":
+  pt-PT: "Sincronizar a meteorologia com METAR (bloqueia a meteorologia)"
+"Clear the AI traffic (a jam)":
+  pt-PT: "Limpar o trânsito de IA (congestionamento)"
+"Done":
+  pt-PT: "Concluído"
+"Leave":
+  pt-PT: "Sair"
+"Weather cycle":
+  pt-PT: "Ciclo meteorológico"
+"Nothing to set here":
+  pt-PT: "Nada para configurar aqui"
+"Choose the stop to start from":
+  pt-PT: "Escolher a paragem de partida"
+"Account":
+  pt-PT: "Conta"
+"Friends":
+  pt-PT: "Amigos"
+"Leaderboard":
+  pt-PT: "Classificação"
+"Cloud saves":
+  pt-PT: "Dados na nuvem"
+"Local saves":
+  pt-PT: "Dados locais"
+"Password":
+  pt-PT: "Palavra-passe"
+"Email":
+  pt-PT: "E-mail"
+"Username":
+  pt-PT: "Nome de utilizador"
+"Sign up":
+  pt-PT: "Registar"
+"Connect":
+  pt-PT: "Ligar"
+"Disconnect":
+  pt-PT: "Desligar"
+"Error":
+  pt-PT: "Erro"
+"Success":
+  pt-PT: "Sucesso"
+"Retry":
+  pt-PT: "Tentar novamente"
+"Close":
+  pt-PT: "Fechar"
+"Help":
+  pt-PT: "Ajuda"
+"About":
+  pt-PT: "Sobre"
+"Version":
+  pt-PT: "Versão"
+"Exit":
+  pt-PT: "Sair"
+"Permanently scrap this bus? It leaves the fleet and its future roster assignments without any sale proceeds. This cannot be undone.":
+  pt-PT: "Enviar definitivamente este autocarro para a sucata? Será retirado da frota e das atribuições futuras das escalas, sem receita de venda. Esta ação não pode ser anulada."

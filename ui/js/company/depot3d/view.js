@@ -17,7 +17,7 @@
 import { html, useEffect, useRef, useState, tr, Icon, IconBtn, Btn, ui, setUi } from '../kit.js';
 import { actMore } from '../more.js';
 import { project } from '../../hub/bus3d/math.js';
-import { buildScene, AREAS, moduleUnder, ghostMesh, ghostHeight, gridMesh } from './scene.js';
+import { buildScene, AREAS, ghostMesh, ghostHeight, gridMesh } from './scene.js';
 import { rectOf, apronsOf, whyNot } from './yard.js';
 import { busMesh, instances, pickBus, skinned } from './bus.js';
 import { skin, skinKey, skinState } from './skins.js';
@@ -27,6 +27,7 @@ import { palette, rgb01 } from './palette.js';
 import { LEVELS, chooseQuality, chosenQuality, levelOf, stepDown } from './quality.js';
 import { figure } from './figures.js';
 import { grid, route, at as along, length } from './drive.js';
+import { pointerPixels, rayBox } from './pointer.js';
 
 /** The menu's levels: what is chosen, its name, and what it gives up. */
 const QUALITY = [
@@ -106,7 +107,7 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
       const g = view.goal;
       const zoom = Math.max(ZOOM[0], Math.min(ZOOM[1], g.zoom * Math.exp(e.deltaY * 0.0012)));
       const b = el.getBoundingClientRect();
-      const hit = view.ground(e.clientX - b.left, e.clientY - b.top);
+      const hit = view.ground(...pointerPixels(b,view.size,e.clientX,e.clientY));
       const f = 1 - zoom / g.zoom;
       view.aim(hit ? { zoom, tx: g.tx + (hit[0] - g.tx) * f, tz: g.tz + (hit[1] - g.tz) * f } : { zoom }, still());
       keep();
@@ -266,6 +267,7 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
       // (its own length and height: the ring and the pointer go by them)
       b.len = k.model.length;
       b.height = k.model.height;
+      b.width = k.model.width;
       own.set(b.id, key);
     }
     // (each where it is now: on its way, in its place, or not on the yard - out on its tours)
@@ -330,7 +332,7 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
   /** The ghost where the pointer is: its cells on the grid, whether it fits. The pointer holds
    * it by its middle - the module with its lanes, halfway up it (a tall hall seen from the
    * corner stands over the ground the pointer is on, not beside it). */
-  function aimGhost(e) {
+  function ghostAt(e) {
     const view = r.current;
     const sc = scene.current;
     const L = p.layout;
@@ -348,15 +350,22 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
     const cy = (y0 + Math.max(...all.map((a) => a.y + a.h))) / 2;
     const x = Math.round(gx0 / L.cell - cx);
     const y = Math.round(gz0 / L.cell - cy);
-    if (ghost && ghost.x === x && ghost.y === y && ghost.rot === rot) return;
     const why = whyNot(L, placing.area, x, y, rot, placing.move ?? null);
-    setGhost({ x, y, rot, why });
-    view.setOverlay('ghost', ghostMesh(L, placing.area, x, y, rot, pal), why ? RED : GREEN, 0.6);
+    return {x,y,rot,why};
+  }
+  function aimGhost(e) {
+    const next=ghostAt(e),view=r.current;
+    if(!next||!view)return;
+    const {x,y,rot,why}=next;
+    if (ghost && ghost.x === x && ghost.y === y && ghost.rot === rot) return;
+    setGhost(next);
+    view.setOverlay('ghost', ghostMesh(p.layout, placing.area, x, y, rot, pal), why ? RED : GREEN, 0.6);
   }
 
-  async function putDown() {
-    if (!ghost || ghost.why) return;
-    const args = { x: ghost.x, y: ghost.y, rot: ghost.rot };
+  async function putDown(e) {
+    const next=ghostAt(e);
+    if (!next || next.why) return;
+    const args = { x: next.x, y: next.y, rot: next.rot };
     const done = placing.move ? await actMore('depot_move', { id: placing.move, ...args }) : await actMore('depot_build_at', { area: placing.area, ...args });
     if (done?.ok) onPlaced?.();
   }
@@ -367,10 +376,13 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
     const sc = scene.current;
     if (!view || !sc) return null;
     const [px, py] = at(e);
-    const hit = view.ground(px, py);
-    if (!hit) return null;
-    const b = sc.bounds;
-    return moduleUnder(sc.picks, hit[0] + (b.x0 + b.x1) / 2, hit[1] + (b.z0 + b.z1) / 2);
+    const {o,d} = view.ray(px,py);
+    let best=null, nearest=Infinity;
+    for (const p of sc.picks) {
+      const t=rayBox(o,d,[p.x0,0,p.z0],[p.x1,ghostHeight(p.area),p.z1]);
+      if(t<nearest){nearest=t;best=p;}
+    }
+    return best;
   }
 
   /** The labels over what they name, where the camera now shows it. */
@@ -401,7 +413,7 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
 
   const at = (e) => {
     const b = canvas.current.getBoundingClientRect();
-    return [e.clientX - b.left, e.clientY - b.top];
+    return pointerPixels(b,r.current.size,e.clientX,e.clientY);
   };
   const busAt = (e) => {
     const view = r.current;
@@ -417,7 +429,8 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
   const down = (e) => {
     if (!r.current) return;
     canvas.current.setPointerCapture?.(e.pointerId);
-    drag.current = { x: e.clientX, y: e.clientY, moved: 0, pan: e.button === 2 || e.button === 1 || e.shiftKey };
+    const [x,y]=at(e);
+    drag.current = { x, y, moved: 0, pan: e.button === 2 || e.button === 1 || e.shiftKey };
   };
   const move = (e) => {
     const view = r.current;
@@ -436,10 +449,11 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
       if (id !== under) setUnder(id);
       return;
     }
-    const dx = e.clientX - g.x;
-    const dy = e.clientY - g.y;
-    g.x = e.clientX;
-    g.y = e.clientY;
+    const [x,y]=at(e);
+    const dx = x - g.x;
+    const dy = y - g.y;
+    g.x = x;
+    g.y = y;
     g.moved += Math.abs(dx) + Math.abs(dy);
     if (g.moved < 4) return;
     const c = view.goal;
@@ -473,7 +487,7 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
     }
     if (g.moved < 4 && placing) {
       if (e.button === 2) onPlaced?.();
-      else if (e.button === 0) putDown();
+      else if (e.button === 0) putDown(e);
     } else if (g.moved < 4 && e.button === 0) {
       const b = busAt(e);
       if (b) {

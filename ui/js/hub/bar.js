@@ -16,7 +16,7 @@ import { OnlineButton } from './online.js';
 import { LANGUAGE_NAMES } from './settings-extra.js';
 
 /** The languages with a flag in the bar (`flow::FLAGS`); the others are in the globe's menu. */
-const FLAGS = ['en', 'de', 'fr', 'nl'];
+const FLAGS = ['en', 'de', 'fr', 'nl', 'pt-PT'];
 
 export function Flag({ code }) {
   const bands = (cs, across) => cs.map((c, i) => (across ? html`<rect x=${i * 6} y="0" width="6" height="13" fill=${c} />` : html`<rect x="0" y=${(i * 13) / 3} width="18" height=${13 / 3 + 0.2} fill=${c} />`));
@@ -24,6 +24,7 @@ export function Flag({ code }) {
   if (code === 'de') body = bands(['#000000', '#dd0000', '#ffce00'], false);
   else if (code === 'fr') body = bands(['#002395', '#ffffff', '#ed2939'], true);
   else if (code === 'nl') body = bands(['#ae1c28', '#ffffff', '#21468b'], false);
+  else if (code === 'pt-PT') body = html`<rect width="18" height="13" fill="#da291c"/><rect width="7.2" height="13" fill="#046a38"/><circle cx="7.2" cy="6.5" r="3" fill="#ffcc00" stroke="#ac8c00" stroke-width=".4"/><path d="M5.5 4.7H8.9V7.2Q7.2 9.2 5.5 7.2Z" fill="#fff" stroke="#da291c" stroke-width=".65"/><path d="M7.2 5.1V7.5M6.4 6.3H8" stroke="#003399" stroke-width=".55"/>`;
   else body = html`<rect width="18" height="13" fill="#012169" /><path d="M0 0L18 13M18 0L0 13" stroke="#fff" stroke-width="2.6" /><path d="M0 0L18 13M18 0L0 13" stroke="#c8102e" stroke-width="1.3" /><path d="M9 0V13M0 6.5H18" stroke="#fff" stroke-width="4.3" /><path d="M9 0V13M0 6.5H18" stroke="#c8102e" stroke-width="2.6" />`;
   return html`<svg viewBox="0 0 18 13" preserveAspectRatio="none">${body}</svg>`;
 }
