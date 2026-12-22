@@ -227,20 +227,43 @@ void main() {
   gl_Position = uVP * vec4(w, 1.0);
 }`;
 
+// The same original texture UVs used by the game. Transparent windows are tinted and
+// opaque, since the depot deliberately does not render their cabin. Cutout masks are kept.
+const SKIN_MATERIAL = `
+uniform sampler2D uTex, uMask;
+uniform vec3 uTint;
+uniform float uCutoff, uAlpha, uMaskType, uGlass;
+in vec2 vUv;
+vec4 surface() {
+  vec4 t = texture(uTex, vUv);
+  float a = t.a;
+  if (uMaskType > 0.5) {
+    vec4 m = texture(uMask, vUv);
+    a = uMaskType > 1.5 ? dot(m.rgb, vec3(0.299,0.587,0.114)) : m.a;
+  }
+  if (uCutoff > 0.0 && a*uAlpha < uCutoff) discard;
+  vec3 c = t.rgb * uTint;
+  if (uGlass > 0.5) c = mix(vec3(0.12,0.18,0.22), c, 0.22 + 0.30*t.a);
+  return vec4(c,1.0);
+}`;
 const SKIN_FS = `#version 300 es
 precision highp float;
 ${LIGHT_FS}
-uniform sampler2D uTex;
+${SKIN_MATERIAL}
 in vec3 vNrm;
-in vec2 vUv;
 in vec4 vSh;
 flat in float vState;
 out vec4 o;
 void main() {
-  vec3 c = lit(texture(uTex, vUv).rgb, normalize(vNrm), vSh, 0.0);
+  vec3 c = lit(surface().rgb, normalize(vNrm), vSh, 0.0);
   if (vState > 0.5 && vState < 2.5) c = mix(c, vec3(1.0), vState > 1.5 ? 0.12 : 0.2);
   o = vec4(c, 1.0);
 }`;
+const SKIN_DEPTH_FS = `#version 300 es
+precision highp float;
+${SKIN_MATERIAL}
+out vec4 o;
+void main() { surface(); o = vec4(1.0); }`;
 
 const FIGURE_VS = `#version 300 es
 layout(location=0) in vec3 aPos;
@@ -420,7 +443,7 @@ export class DepotRenderer {
     this.bus = compile(gl, BUS_VS, BUS_FS);
     this.busDepth = compile(gl, BUS_VS, DEPTH_FS);
     this.skin = compile(gl, SKIN_VS, SKIN_FS);
-    this.skinDepth = compile(gl, SKIN_VS, DEPTH_FS);
+    this.skinDepth = compile(gl, SKIN_VS, SKIN_DEPTH_FS);
     this.decal = compile(gl, YARD_VS, DECAL_FS);
     this.people = compile(gl, PEOPLE_VS, PEOPLE_FS);
     this.time = 0;
@@ -430,6 +453,15 @@ export class DepotRenderer {
     this.shade = compile(gl, SHADE_VS, SHADE_FS);
     /** The buses' own models: `key -> { vao, count, tex, inst, instances }`. */
     this.skins = new Map();
+    this.nativeTextures = new Map();
+    this.skinRepeat = gl.createSampler();
+    this.skinClamp = gl.createSampler();
+    for (const [sampler,wrap] of [[this.skinRepeat,gl.REPEAT],[this.skinClamp,gl.CLAMP_TO_EDGE]]) {
+      gl.samplerParameteri(sampler,gl.TEXTURE_WRAP_S,wrap);
+      gl.samplerParameteri(sampler,gl.TEXTURE_WRAP_T,wrap);
+      gl.samplerParameteri(sampler,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+      gl.samplerParameteri(sampler,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    }
     /** The staff's figures: `role -> { vao, shadeVao, count, tex, bones, inst, instances, clips,
      * fps, speed }`. */
     this.figures = new Map();
@@ -597,7 +629,7 @@ export class DepotRenderer {
     this.invalidate();
   }
 
-  /** A bus's own model (`skins.js`: its hull and its atlas), once a model. */
+  /** Upload the installed bus's exterior vertices and indices, sharing its original textures. */
   setSkin(key, model, image) {
     if (!this.ok || this.skins.has(key)) return;
     const gl = this.gl;
@@ -607,11 +639,7 @@ export class DepotRenderer {
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, model.verts, gl.STATIC_DRAW);
-    for (const [loc, size, off] of [
-      [0, 3, 0],
-      [1, 3, 12],
-      [2, 2, 24],
-    ]) {
+    for (const [loc, size, off] of [[0, 3, 0],[1, 3, 12],[2, 2, 24]]) {
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 32, off);
     }
@@ -619,8 +647,37 @@ export class DepotRenderer {
     gl.enableVertexAttribArray(3);
     gl.vertexAttribPointer(3, 4, gl.FLOAT, false, SKINNED * 4, 0);
     gl.vertexAttribDivisor(3, 1);
+    let groups,index;
+    if(model.native && model.indices && model.groups){
+      index=gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,model.indices,gl.STATIC_DRAW);
+      groups=model.groups.map(g=>({...g,tex:this.originalTexture(g.tex,model.textures?.get(g.tex)),maskTex:g.mask&&model.textures?.has(g.mask)?this.originalTexture(g.mask,model.textures.get(g.mask)):null}));
+    }else{
+      // Retain compatibility with other callers of the legacy skin renderer.
+      groups=[{first:0,count:model.verts.length/8,tex:this.texture(image,this.level.atlas),tint:[1,1,1],cutoff:0,alpha:1,glass:false,clamp:true}];
+    }
     gl.bindVertexArray(null);
-    this.skins.set(key, { vao, count: model.verts.length / 8, tex: this.texture(image, this.level.atlas), inst, instances: 0 });
+    this.skins.set(key,{vao,buf,index,inst,groups,indexed:!!index,instances:0});
+  }
+
+  /** Texture bytes decoded from the installed DDS/TGA/etc, not an image of the bus. */
+  originalTexture(id,src){
+    const gl=this.gl,key=src?id:'__white';
+    if(this.nativeTextures.has(key))return this.nativeTextures.get(key);
+    const tex=gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,tex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,src?.w||1,src?.h||1,0,gl.RGBA,gl.UNSIGNED_BYTE,src?.pixels||new Uint8Array([255,255,255,255]));
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
+    this.nativeTextures.set(key,tex);
+    return tex;
   }
 
   /** A picture as a texture, mipmapped, at most `side` pixels wide (smaller at the lowest
@@ -1100,13 +1157,30 @@ export class DepotRenderer {
       gl.useProgram(skin.p);
       gl.uniformMatrix4fv(skin.u.uVP, false, vp);
       gl.uniformMatrix4fv(skin.u.uLight, false, lightVP);
-      gl.activeTexture(gl.TEXTURE1);
+      const u=skin.u;
+      if(u.uTex)gl.uniform1i(u.uTex,1);
+      if(u.uMask)gl.uniform1i(u.uMask,5);
       for (const k of this.skins.values()) {
         if (!k.instances) continue;
-        gl.bindTexture(gl.TEXTURE_2D, k.tex);
         gl.bindVertexArray(k.vao);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, k.count, k.instances);
+        for(const g of k.groups){
+          const sampler=g.clamp?this.skinClamp:this.skinRepeat;
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D,g.tex);
+          gl.bindSampler(1,sampler);
+          gl.activeTexture(gl.TEXTURE5);
+          gl.bindTexture(gl.TEXTURE_2D,g.maskTex||g.tex);
+          gl.bindSampler(5,sampler);
+          if(u.uTint)gl.uniform3fv(u.uTint,g.tint||[1,1,1]);
+          if(u.uAlpha)gl.uniform1f(u.uAlpha,g.alpha??1);
+          if(u.uCutoff)gl.uniform1f(u.uCutoff,g.cutoff||0);
+          if(u.uMaskType)gl.uniform1f(u.uMaskType,g.maskTex?(g.maskAlpha?1:2):0);
+          if(u.uGlass)gl.uniform1f(u.uGlass,g.glass?1:0);
+          if(k.indexed)gl.drawElementsInstanced(gl.TRIANGLES,g.count,gl.UNSIGNED_INT,g.first*4,k.instances);
+          else gl.drawArraysInstanced(gl.TRIANGLES,g.first,g.count,k.instances);
+        }
       }
+      gl.bindSampler(1,null);gl.bindSampler(5,null);
       gl.activeTexture(gl.TEXTURE0);
     }
     gl.bindVertexArray(null);

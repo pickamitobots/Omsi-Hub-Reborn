@@ -1,67 +1,47 @@
-// The buses' own depot models on the 3D yard: one a bus file and livery, however many buses
-// wear it. Kept by the launcher (`b3d_depot_has`, the atlas `b3d_depot`); one not kept yet (or
-// made of the bus before its files changed) is baked by the page's renderer (`bake.js`, in the
-// photos' queue: one bus at a time) and kept. Until it is there - and where the page cannot draw
-// a bus (no WebGL2), or the bus cannot be read - the yard shows the bus as the plain model in
-// the company's colour (`bus.js`).
-
+// One native installed exterior per bus file and repaint. A small queue keeps models
+// and their real textures loading without opening the whole fleet at once. The generic
+// depot bus is only a placeholder while loading or if the installed content cannot be read.
 import { S } from '../../store.js';
-import { call, callBytes } from '../../api.js';
-import { bakeDepot } from '../../hub/bus3d/photo.js';
-import { unpackModel, nativeDepotModel } from '../../hub/bus3d/bake.js';
+import { nativeSkin } from './native.js';
 
-/** `file|paint` -> { state: 'loading' | 'ready' | 'failed', model, image, at, listeners }. */
-const skins = new Map();
-/** The page cannot draw: nothing is baked. */
-let noWebgl = false;
+const skins=new Map();
+const queue=[];
+let loading=0;
+const LIMIT=2;
+export const skinKey=(file,paint)=>`${file}|${paint||''}`;
+export function skinState(file,paint){return skins.get(skinKey(file,paint));}
 
-export const skinKey = (file, paint) => `${file}|${paint || ''}`;
-
-/**
- * The depot model of `file` in `paint` when it is there (`{ model, image }`), else null;
- * `ready` hears when it comes. One that could not be had is tried again after a few minutes.
- */
-export function skin(file, paint, ready) {
-  if (!file) return null;
-  const key = skinKey(file, paint);
-  let s = skins.get(key);
-  if (s?.state === 'ready') return s;
-  if (s?.state === 'loading') {
-    s.listeners.add(ready);
-    return null;
-  }
-  if (s?.state === 'failed' && Date.now() - s.at < 300000) return null;
-  s = { state: 'loading', listeners: new Set([ready]) };
-  skins.set(key, s);
-  load(file, paint || '', s);
+export function skin(file,paint,ready) {
+  if(!file)return null;
+  const key=skinKey(file,paint);
+  let s=skins.get(key);
+  if(s?.state==='ready')return s;
+  if(s?.state==='loading'){s.listeners.add(ready);return null;}
+  if(s?.state==='failed'&&Date.now()-s.at<300000)return null;
+  s={state:'loading',listeners:new Set([ready])};
+  skins.set(key,s);
+  queue.push({file,paint:paint||'',s});
+  pump();
   return null;
 }
-
-async function kept(file, paint) {
-  const has = await call('b3d_depot_has', { bus: file, paint });
-  return has?.has ? unpackModel(has.model) : null;
-}
-
-async function load(file, paint, s) {
-  try {
-    let model = await kept(file, paint);
-    if (!model) {
-      // (none in the quick self-check, as the photos; none where the page cannot draw)
-      if (S.boot?.selftest && S.boot.selftest !== 'full') throw new Error('no depot models in the quick self-check');
-      if (noWebgl) throw new Error('no WebGL2');
-      await bakeDepot(file, paint);
-      model = await kept(file, paint);
-      if (!model) throw new Error('not kept');
-    }
-    // Prefer original installed LOD geometry. The locally baked atlas retains the selected repaint.
-    try { model = nativeDepotModel(await call("b3d_depot_lod", { bus: file, paint })) || model; } catch (_) { /* use the baked hull */ }
-    const bytes = await callBytes('b3d_depot', { bus: file, paint });
-    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-    Object.assign(s, { state: 'ready', model, image });
-    for (const f of s.listeners) f?.();
-  } catch (x) {
-    if (x?.noWebgl) noWebgl = true;
-    Object.assign(s, { state: 'failed', at: Date.now() });
+function pump(){
+  while(loading<LIMIT&&queue.length){
+    const job=queue.shift();
+    loading++;
+    load(job).finally(()=>{loading--;pump();});
   }
-  s.listeners.clear();
+}
+async function load({file,paint,s}){
+  try{
+    if(S.boot?.selftest&&S.boot.selftest!=='full')throw new Error('not loaded in quick self-check');
+    const model=await nativeSkin(file,paint);
+    Object.assign(s,{state:'ready',model});
+    console.info('Depot: installed exterior',file,paint,model.triangleCount,'triangles,',model.excluded,'interior/hidden meshes skipped,',model.missingTextures,'missing textures');
+  }catch(e){
+    Object.assign(s,{state:'failed',at:Date.now(),error:e?.message||String(e)});
+    if(!S.boot?.selftest)console.warn('Depot: installed exterior unavailable',file,paint,s.error);
+  }finally{
+    for(const f of s.listeners)f?.();
+    s.listeners.clear();
+  }
 }

@@ -20,7 +20,7 @@ import { project } from '../../hub/bus3d/math.js';
 import { buildScene, AREAS, moduleUnder, ghostMesh, ghostHeight, gridMesh } from './scene.js';
 import { rectOf, apronsOf, whyNot } from './yard.js';
 import { busMesh, instances, pickBus, skinned } from './bus.js';
-import { skin, skinKey } from './skins.js';
+import { skin, skinKey, skinState } from './skins.js';
 import { personMesh, people, rolesOf, rounds } from './people.js';
 import { DepotRenderer, VIEW, ZOOM } from './renderer.js';
 import { palette, rgb01 } from './palette.js';
@@ -77,6 +77,7 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
   const loop = useRef(0);
   const latest = useRef(null);
   const [skins, setSkins] = useState(0);
+  const modelReady = useRef(() => setSkins(n => n + 1));
   const crowd = useRef(0);
   const auto = useRef(quality === 'auto');
   auto.current = quality === 'auto';
@@ -255,7 +256,7 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
     const view = r.current;
     const s = scene.current;
     if (!view || !s) return;
-    const come = () => setSkins((n) => n + 1);
+    const come = modelReady.current;
     const own = new Map();
     for (const b of s.buses) {
       const k = skin(b.file, b.paint, come);
@@ -500,15 +501,18 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
     return html`<div class=${'dp-tag' + (lit ? ' lit' : '')}><${Icon} name=${n.icon || 'info'} size=${13} /><span>${n.label}</span></div>`;
   };
   const tip = under && s?.buses.find((b) => b.id === under);
+  const modelState = tip && skinState(tip.file,tip.paint);
+  const nativeCount = s?.buses.filter(b=>skinState(b.file,b.paint)?.state==="ready").length || 0;
+  const failedCount = s?.buses.filter(b=>skinState(b.file,b.paint)?.state==="failed").length || 0;
   const card = sel && s?.picks.find((o) => o.id === sel);
   const hint = moving ? tr("Click a parking space or another bus to swap places") : placing ? tr('Click to put it down, R to turn it, Esc to stop') : flat ? tr('Drag to move, scroll to zoom') : tr('Drag to turn, right-drag to move, scroll to zoom');
-  return html`<div class="cm-plan cm-plan3d" data-buses=${s ? s.buses.length : 0} data-people=${crowd.current} style=${`width:${w}px;height:${h}px`}>
+  return html`<div class="cm-plan cm-plan3d" data-buses=${s ? s.buses.length : 0} data-people=${crowd.current} data-native=${nativeCount} data-fallback=${failedCount} style=${`width:${w}px;height:${h}px`}>
     <canvas key=${level} ref=${canvas} class=${under || moving ? 'on-bus' : ''} style=${`width:${w}px;height:${h}px`} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerLeave=${() => {
       pointer.current = null;
       if (!drag.current && under !== null) setUnder(null);
     }} onContextMenu=${(e) => e.preventDefault()}></canvas>
     <div class="dp-tags" ref=${tags}>${s?.labels.map(tagFor)}</div>
-    ${tip && !placing && html`<div class="dp-tip">${tip.tip}</div>`}
+    ${tip && !placing && html`<div class="dp-tip">${tip.tip}<div style="font-size:11px;opacity:.85">${modelState?.state==="ready"?tr("Installed exterior")+(modelState.model.missingTextures?" · "+tr("Some textures missing"):""):modelState?.state==="failed"?tr("Installed model unavailable")+": "+modelState.error:tr("Loading installed model")}</div></div>`}
     ${placing && html`<div class="dp-place">
       <span class=${'dp-why' + (ghost?.why ? ' no' : '')}>${ghost?.why ? tr(WHY[ghost.why]) : placing.move ? tr('Move it where it fits: it costs nothing.') : tr('Put it down where it fits, its lane kept free.')}</span>
       <${Btn} kind="ghost" icon="refresh" label=${tr('Turn')} onClick=${() => setRot((k) => (k + 1) % 4)} />
@@ -543,6 +547,6 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
         setMenu(false);
       }}><span>${tr(label)}<small>${q === 'auto' ? tr(NAMES[level]) : tr(under)}</small></span>${q === quality && html`<${Icon} name="check" size=${16} />`}</button>`)}
     </div>`}
-    ${!placing && html`<div class="dp-hint">${hint}</div>`}
+    ${!placing && html`<div class="dp-hint">${hint} · ${tr("Original models")} ${nativeCount}/${s?.buses.length||0}${failedCount?" · "+failedCount+" "+tr("Unavailable"):""}</div>`}
   </div>`;
 }
