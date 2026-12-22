@@ -132,8 +132,9 @@ export const CHECKS = [
   ['settings: local Omsi-Hub import remains available after setup', async () => {
     if (get().setup) return;
     set({ page: 'settings' });
-    await until(() => [...document.querySelectorAll('#settings .hub-seg button')].some(b => b.textContent.includes('Import saves')));
-    [...document.querySelectorAll('#settings .hub-seg button')].find(b => b.textContent.includes('Import saves')).click();
+      const label = t('Import saves');
+      await until(() => [...document.querySelectorAll('#settings .hub-seg button')].some(b => b.textContent.includes(label)));
+      [...document.querySelectorAll('#settings .hub-seg button')].find(b => b.textContent.includes(label)).click();
     await until(() => document.querySelector('#import-saves-panel'));
     const buttons = [...document.querySelectorAll('#import-saves-panel button')];
     check(buttons.some(b => b.textContent.includes('Omsi-Hub')) && buttons.some(b => b.textContent.includes('.openomsi')), 'both local sources are available');
