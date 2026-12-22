@@ -41,8 +41,8 @@ pub enum Sheet {
 pub enum Then {
     Nothing,
     Purchase(Box<Contract>),
-    Quick { listing: Listing, count: u32, livery: String },
-    QuickOffer { offer: Offer, count: u32, livery: String },
+    Quick { listing: Listing, count: u32, livery: String, numbers: Vec<String> },
+    QuickOffer { offer: Offer, count: u32, livery: String, numbers: Vec<String> },
 }
 
 /// The dealer as the session keeps it: its showroom read, its clock, the sheet open.
@@ -839,7 +839,7 @@ pub fn sheet_view(s: &mut Session, _ui: &Value) -> Value {
             }
             let day = if readonly { k.signed_at.clone() } else { now.clone() };
             json!({
-                "kind": "contract", "icon": "description", "readonly": readonly,
+                "kind": "contract", "icon": "description", "readonly": readonly, "count": k.count, "fleet_numbers": k.fleet_numbers,
                 "title": if readonly { trf("Purchase contract no. %{no}", &[("no", &k.no.to_string())]) } else { tr("Purchase contract") },
                 "parties": parties(("Seller", &k.seller, &seller_is), ("Buyer", &k.buyer, &home_of(&c))),
                 "bus_caps": tr("The bus").to_uppercase(), "bus": bus, "delivery": delivery, "after": after,
@@ -1251,6 +1251,8 @@ fn sheet_act(s: &mut Session, c: &Company, what: &str, args: &Value) -> Result<V
                     Ok(json!({}))
                 }
                 "main" if quick => {
+                    let numbers: Vec<String> = args["fleet_numbers"].as_array().into_iter().flatten().map(|v| v.as_str().unwrap_or("").to_string()).collect();
+                    if let Err(e) = co::market::validate_numbers(c, &numbers, count) { return popup_of(refuse(s, e)); }
                     let n = count as i64;
                     let painting = if livery.is_empty() { 0 } else { dl::painting_cost(c) };
                     let r = co::economy::rules_for(c);
@@ -1264,10 +1266,10 @@ fn sheet_act(s: &mut Session, c: &Company, what: &str, args: &Value) -> Result<V
                     }
                     if pay == 1 {
                         let purpose = format!("{} × {}", n, listing.bus.name);
-                        set(s, Sheet::Loan { amount: total, term: usize::MAX, purpose, collateral: total, fixed: true, then: Then::Quick { listing, count, livery } });
+                        set(s, Sheet::Loan { amount: total, term: usize::MAX, purpose, collateral: total, fixed: true, then: Then::Quick { listing, count, livery, numbers } });
                         return Ok(json!({}));
                     }
-                    match apply(s, |c| dl::quick_buy(c, &listing, count, Payment::Cash, &livery)) {
+                    match apply(s, |c| dl::quick_buy_numbered(c, &listing, count, Payment::Cash, &livery, &numbers)) {
                         Ok(ids) => {
                             joined(s, &ids);
                             close(s);
@@ -1351,6 +1353,8 @@ fn sheet_act(s: &mut Session, c: &Company, what: &str, args: &Value) -> Result<V
                     Ok(json!({}))
                 }
                 "main" if quick => {
+                    let numbers: Vec<String> = args["fleet_numbers"].as_array().into_iter().flatten().map(|v| v.as_str().unwrap_or("").to_string()).collect();
+                    if let Err(e) = co::market::validate_numbers(c, &numbers, count) { return popup_of(refuse(s, e)); }
                     let n = count as i64;
                     let painting = if livery.is_empty() { 0 } else { dl::painting_cost(c) };
                     let r = co::economy::rules_for(c);
@@ -1362,11 +1366,11 @@ fn sheet_act(s: &mut Session, c: &Company, what: &str, args: &Value) -> Result<V
                     }
                     if pay == 1 {
                         let purpose = format!("{} × {}", n, offer.listing.bus.name);
-                        set(s, Sheet::Loan { amount: total, term: usize::MAX, purpose, collateral: total, fixed: true, then: Then::QuickOffer { offer, count, livery } });
+                        set(s, Sheet::Loan { amount: total, term: usize::MAX, purpose, collateral: total, fixed: true, then: Then::QuickOffer { offer, count, livery, numbers } });
                         return Ok(json!({}));
                     }
                     let all = listings(s).map(|l| l.to_vec()).unwrap_or_default();
-                    match apply(s, |c| dl::quick_buy_offer(c, &offer, count, Payment::Cash, &livery, &all)) {
+                    match apply(s, |c| dl::quick_buy_offer_numbered(c, &offer, count, Payment::Cash, &livery, &all, &numbers)) {
                         Ok(ids) => {
                             joined(s, &ids);
                             close(s);
@@ -1485,6 +1489,8 @@ fn sheet_act(s: &mut Session, c: &Company, what: &str, args: &Value) -> Result<V
                 }
                 // (signed: the page's pen goes over the paper first, then "book")
                 "sign" => {
+                    if let Some(ns) = args["fleet_numbers"].as_array() { k.fleet_numbers = ns.iter().map(|v| v.as_str().unwrap_or("").to_string()).collect(); }
+                    if let Err(e) = co::market::validate_numbers(c, &k.fleet_numbers, k.count) { return popup_of(refuse(s, e)); }
                     if args.get("strokes").is_some() {
                         k.strokes = strokes_of(args);
                     }
@@ -1618,14 +1624,14 @@ fn sheet_act(s: &mut Session, c: &Company, what: &str, args: &Value) -> Result<V
                             json!({})
                         }),
                         Then::Purchase(ref p) => apply(s, |c| dl::sign_financed(c, p, &k, &all, &now)).map(|(_, done)| signed_status(s, done)),
-                        Then::Quick { ref listing, count, ref livery } => {
-                            apply(s, |c| fi::with_loan(c, &k, collateral, |c| dl::quick_buy(c, listing, count, Payment::Cash, livery))).map(|(_, ids)| {
+                        Then::Quick { ref listing, count, ref livery, ref numbers } => {
+                            apply(s, |c| fi::with_loan(c, &k, collateral, |c| dl::quick_buy_numbered(c, listing, count, Payment::Cash, livery, numbers))).map(|(_, ids)| {
                                 joined(s, &ids);
                                 json!({})
                             })
                         }
-                        Then::QuickOffer { ref offer, count, ref livery } => {
-                            apply(s, |c| fi::with_loan(c, &k, collateral, |c| dl::quick_buy_offer(c, offer, count, Payment::Cash, livery, &all))).map(|(_, ids)| {
+                        Then::QuickOffer { ref offer, count, ref livery, ref numbers } => {
+                            apply(s, |c| fi::with_loan(c, &k, collateral, |c| dl::quick_buy_offer_numbered(c, offer, count, Payment::Cash, livery, &all, numbers))).map(|(_, ids)| {
                                 joined(s, &ids);
                                 json!({})
                             })

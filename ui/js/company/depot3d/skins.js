@@ -8,7 +8,7 @@
 import { S } from '../../store.js';
 import { call, callBytes } from '../../api.js';
 import { bakeDepot } from '../../hub/bus3d/photo.js';
-import { unpackModel } from '../../hub/bus3d/bake.js';
+import { unpackModel, nativeDepotModel } from '../../hub/bus3d/bake.js';
 
 /** `file|paint` -> { state: 'loading' | 'ready' | 'failed', model, image, at, listeners }. */
 const skins = new Map();
@@ -53,6 +53,8 @@ async function load(file, paint, s) {
       model = await kept(file, paint);
       if (!model) throw new Error('not kept');
     }
+    // Prefer original installed LOD geometry. The locally baked atlas retains the selected repaint.
+    try { model = nativeDepotModel(await call("b3d_depot_lod", { bus: file, paint })) || model; } catch (_) { /* use the baked hull */ }
     const bytes = await callBytes('b3d_depot', { bus: file, paint });
     const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
     Object.assign(s, { state: 'ready', model, image });

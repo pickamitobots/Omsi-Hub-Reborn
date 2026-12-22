@@ -281,6 +281,7 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
   const per = Math.max(1, pk.per);
   const ps = shape('parking');
   let n = 0;
+  const parkingSlots = [];
   of('parking').forEach((o, k) => {
     const first = n;
     const f = put(o, (mm, r, fr) => {
@@ -318,6 +319,8 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
     const sw = (ps.w * cell) / per;
     for (let s = 0; s < per; s++) {
       const bus = p.parked[n];
+      const corners = [f.pt([s*sw,0,0]),f.pt([(s+1)*sw,0,ps.h*cell])];
+      parkingSlots.push({module:o.id,slot:s,vehicle:bus?.id,x0:Math.min(corners[0][0],corners[1][0]),x1:Math.max(corners[0][0],corners[1][0]),z0:Math.min(corners[0][2],corners[1][2]),z1:Math.max(corners[0][2],corners[1][2])});
       if (bus) buses.push(place(bus, f, (s + 0.5) * sw, (ps.h * cell) / 2 + 0.5, 'parked'));
       n++;
     }
@@ -337,7 +340,7 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
     }
   }
 
-  return { mesh: m, decals: marks, buses, labels, picks, bounds: { x0: bx0, x1: bx1, z0: bz0, z1: bz1 }, world, yard: { w: W, d: D } };
+  return { mesh: m, decals: marks, buses, labels, picks, parkingSlots, bounds: { x0: bx0, x1: bx1, z0: bz0, z1: bz1 }, world, yard: { w: W, d: D } };
 }
 
 /** A mark on the ground in a module's own frame (appended turned with it: `Mesh.decal`). */

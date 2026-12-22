@@ -44,19 +44,22 @@ export function DepotPage() {
     const fw = (leftW - 3 * 12) / 4;
     const bh = Math.min(6 * 62 + 56, H * 0.62);
     const pw = leftW - 36;
-    const ph = Math.max(0, H - fh - 12 - 58);
+    const movingBus = v.plan.parked.find(b => b?.id === st.selected && !b.out);
+    const ph = Math.max(0, H - fh - 12 - 58 - (movingBus ? 38 : 0));
     const names = Object.fromEntries(v.build.rows.map((a) => [a.key, { label: a.label, icon: a.icon }]));
-    const pick = (id) => setUi('depot', { selected: st.selected === id ? null : id });
+    const pick = (id) => setUi('depot', { selected: st.selected === id ? null : id, moving: false });
     const views = st.no3d ? [['2d', tr('Plan')], ['dash', tr('Dashboard')]] : [['3d', tr('3D')], ['2d', tr('2D')], ['dash', tr('Dashboard')]];
     const tools = html`<${Seg} value=${st.view} options=${views} onChange=${(view) => setUi('depot', { view, placing: null })} style=${`height:26px;width:${st.no3d ? 170 : 200}px`} />`;
     const dash = st.view === 'dash' && v.dashboard;
+    const moveTo = async (bay) => { if (!movingBus || !bay) return; const done = await actMore('depot_move_bus', { id: movingBus.id, module: bay.module, slot: bay.slot }); if(done?.ok) setUi('depot',{moving:false}); };
     body = html`
       ${v.figures.map((f, k) => html`<div style=${box(k * (fw + 12), 0, fw, fh)}><${Figure} f=${f} small=${fw < 170} /></div>`)}
       <${Section} title=${dash ? tr('The depot at a glance') : v.plan.title} tools=${tools} style=${box(0, fh + 12, leftW, Math.max(0, H - fh - 12))}>
+        ${movingBus && html`<div style="display:flex;align-items:center;gap:8px;height:34px"><span>${tr("Move bus")} ${movingBus.number}</span><select aria-label=${tr("Parking space")} style="flex:1;min-width:0" value="" onChange=${e=>{ const i=Number(e.currentTarget.value); const bay=v.plan.parking_bays[i]; if(bay) moveTo(bay); e.currentTarget.value=""; }}><option value="" disabled>${tr("Choose parking space")}</option>${v.plan.parking_bays.map((bay,i)=>html`<option value=${i} disabled=${v.plan.parked[i]?.id===movingBus.id || !!v.plan.parked[i]?.out}>${tr("Block")} ${Math.floor(i/v.plan.parking.per)+1} / ${bay.slot+1} — ${v.plan.parked[i]?.number || tr("Free")}</option>`)}</select>${!st.no3d && !dash && html`<${Btn} kind=${st.moving ? "primary" : "ghost"} icon="open_with" label=${tr(st.moving ? "Cancel" : "Move")} onClick=${()=>setUi("depot",{moving:!st.moving,placing:null})} />`}</div>`}
         ${dash
           ? html`<${Dashboard} d=${v.dashboard} w=${pw} h=${ph} hover=${st.hover} />`
           : !st.no3d && ph >= 120 && v.plan.layout
-          ? html`<${Depot3D} p=${v.plan} names=${names} w=${pw} h=${ph} selected=${st.selected} hover=${st.hover} onPick=${pick} onFail=${() => setUi('depot', { no3d: true, placing: null })} placing=${st.placing} onPlaced=${() => setUi('depot', { placing: null })} flat=${st.view === '2d'} />`
+          ? html`<${Depot3D} p=${v.plan} names=${names} w=${pw} h=${ph} selected=${st.selected} hover=${st.hover} onPick=${pick} onFail=${() => setUi('depot', { no3d: true, placing: null })} placing=${st.placing} onPlaced=${() => setUi('depot', { placing: null })} flat=${st.view === '2d'} moving=${!!movingBus && !!st.moving} onMove=${moveTo} onCancelMove=${()=>setUi("depot",{moving:false})} />`
           : html`<${Plan} p=${v.plan} w=${pw} h=${ph} selected=${st.selected} />`}
       </${Section}>
       <${Section} title=${v.build.title} style=${box(rx, 0, rw, bh)}><${Build} b=${v.build} land=${v.plan.layout?.land} look=${v.plan.look} place=${!st.no3d && !!v.plan.layout} placing=${st.placing} open=${st.open} /></${Section}>
@@ -188,14 +191,16 @@ function Plan({ p, w, h, selected }) {
   const park = { x: pad, y: top.y + top.h + 26, w: yard.w - 2 * pad, h: Math.max(40, yard.h - pad - top.y - top.h - 26) };
   words.push(html`<${TextIn} x=${park.x} y=${park.y - 18} w=${park.w * 0.5} h=${14} px=${12} weight=${700} tone="dim">${pk.label}</${TextIn}>`);
   if (pk.works) words.push(html`<${TextIn} x=${park.x + park.w * 0.5} y=${park.y - 18} w=${park.w * 0.5} h=${14} px=${12.5} weight=${700} tone="warn" align="right">${pk.works}</${TextIn}>`);
-  const rows = Math.floor(pk.blocks / 2);
+  const cols = Math.max(2, Math.ceil(Math.sqrt(pk.built || 1)));
+  const blocks = Math.min(pk.blocks, Math.max(2, pk.built + 1));
+  const rows = Math.ceil(blocks / cols);
   const bg = 14;
-  const blockW = (park.w - bg) / 2;
+  const blockW = (park.w - bg * (cols - 1)) / cols;
   const blockH = Math.max(16, (park.h - (rows - 1) * 8) / rows);
   const slotW = blockW / pk.per;
   let n = 0;
-  for (let b = 0; b < pk.blocks; b++) {
-    const br = { x: park.x + (b % 2) * (blockW + bg), y: park.y + Math.floor(b / 2) * (blockH + 8), w: blockW, h: blockH };
+  for (let b = 0; b < blocks; b++) {
+    const br = { x: park.x + (b % cols) * (blockW + bg), y: park.y + Math.floor(b / cols) * (blockH + 8), w: blockW, h: blockH };
     const built = b < pk.built;
     const buildingNow = !built && b === pk.built && pk.building;
     if (built) {

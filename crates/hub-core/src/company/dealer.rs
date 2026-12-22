@@ -1084,6 +1084,8 @@ pub struct Contract {
     pub listing: Listing,
     pub livery: String,
     pub count: u32,
+    #[serde(default)]
+    pub fleet_numbers: Vec<String>,
     /// A new bus (else used: built, km and condition as they are).
     pub new: bool,
     pub built: String,
@@ -1266,6 +1268,7 @@ pub fn sign(c: &mut Company, k: &Contract, listings: &[Listing], now: &str) -> R
     if k.count == 0 {
         return Err("Choose how many buses.");
     }
+    market::validate_numbers(c, &k.fleet_numbers, k.count)?;
     can_have(c, &k.listing)?;
     room_for(c, k.count as usize)?;
     if let Some(id) = &k.offer {
@@ -1353,7 +1356,7 @@ fn deliver(c: &mut Company, k: &Contract) -> Vec<u32> {
         // (a fleet sale's plate is its first bus's: the others get one of their age)
         let plate = if n == 0 && !k.new { k.registration.clone() } else { String::new() };
         let reg = Registered { plate, built: built.clone(), from };
-        let id = market::add_registered(c, &k.listing.bus, reg, k.km, k.condition, tenure, &k.livery);
+        let id = market::add_registered_numbered(c, &k.listing.bus, reg, k.km, k.condition, tenure, &k.livery, &k.fleet_numbers, k.fleet_numbers.get(n as usize).map(String::as_str));
         let until = dates::add(&c.date, (k.warranty_months as f64 * 30.44).round() as i64);
         c.dealer.warranties.push(Warranty { vehicle: id, until });
         if k.extras.contains(&Extra::FreeService) {
@@ -1388,9 +1391,8 @@ pub fn tick(c: &mut Company, now: &str) -> Vec<Delivered> {
         }
     }
     let mut out = Vec::new();
-    let due: Vec<Order> = c.dealer.orders.iter().filter(|o| not_after(&o.delivery, now)).cloned().collect();
-    c.dealer.orders.retain(|o| !not_after(&o.delivery, now));
-    for o in due {
+    while let Some(index) = c.dealer.orders.iter().position(|o| not_after(&o.delivery, now)) {
+        let o = c.dealer.orders.remove(index);
         let ids = deliver(c, &o.contract);
         let numbers = ids.iter().filter_map(|id| c.vehicle(*id).map(|v| v.number.clone())).collect();
         out.push(Delivered { contract: o.contract.no, name: o.contract.listing.bus.name.clone(), numbers, ids });
@@ -1410,7 +1412,12 @@ pub fn tick(c: &mut Company, now: &str) -> Vec<Delivered> {
 /// dealer's discount without a talk, `quick_price`), paid now (cash or loan), in the fleet at
 /// once. Returns their ids.
 pub fn quick_buy(c: &mut Company, l: &Listing, count: u32, how: Payment, livery: &str) -> Result<Vec<u32>, &'static str> {
+    quick_buy_numbered(c, l, count, how, livery, &[])
+}
+
+pub fn quick_buy_numbered(c: &mut Company, l: &Listing, count: u32, how: Payment, livery: &str, numbers: &[String]) -> Result<Vec<u32>, &'static str> {
     let mut k = draft_new(c, l, count, quick_price(c, l, count), &[], livery, None);
+    k.fleet_numbers = numbers.to_vec();
     k.delivery_days = 0;
     k.signed_by = c.name.clone();
     k.pay = if how == Payment::Loan { PayWay::Loan } else { PayWay::Cash };
@@ -1424,7 +1431,12 @@ pub fn quick_buy(c: &mut Company, l: &Listing, count: u32, how: Payment, livery:
 /// The quick buy of an offer at its price: `count` of it, in the fleet at once (new ones from
 /// stock too).
 pub fn quick_buy_offer(c: &mut Company, o: &Offer, count: u32, how: Payment, livery: &str, listings: &[Listing]) -> Result<Vec<u32>, &'static str> {
+    quick_buy_offer_numbered(c, o, count, how, livery, listings, &[])
+}
+
+pub fn quick_buy_offer_numbered(c: &mut Company, o: &Offer, count: u32, how: Payment, livery: &str, listings: &[Listing], numbers: &[String]) -> Result<Vec<u32>, &'static str> {
     let mut k = draft_offer(c, o, count, o.price, &[], livery);
+    k.fleet_numbers = numbers.to_vec();
     k.delivery_days = 0;
     k.signed_by = c.name.clone();
     k.pay = if how == Payment::Loan { PayWay::Loan } else { PayWay::Cash };
@@ -1951,6 +1963,28 @@ mod tests {
         assert_eq!(plain.painting, painting_cost(&c));
         assert_eq!(k.warranty_months, plain.warranty_months + EXTRA_WARRANTY_MONTHS);
         assert!(k.delivery_days < plain.delivery_days);
+    }
+
+    #[test]
+    fn reborn_fleet_numbers_are_reserved_before_delivery() {
+        let mut c = company(GameMode::Normal, "2024-03-04");
+        let l = listing("Citaro", "Mercedes-Benz", BusSize::Solo, Drive::Diesel);
+        let mut k = draft_new(&c, &l, 2, 260_000_00, &[], "", None);
+        k.signed_by = "Test".into();
+        k.fleet_numbers = vec!["".into(), "101".into()];
+        let now = now_of(&c);
+        let Ok(Signed::Ordered { delivery, .. }) = sign(&mut c, &k, &[], &now) else { panic!("order") };
+        let cash = c.cash;
+        assert!(quick_buy_numbered(&mut c, &l, 1, Payment::Cash, "", &["101".into()]).is_err());
+        assert_eq!(cash, c.cash);
+        let ids = quick_buy_numbered(&mut c, &l, 1, Payment::Cash, "", &["0031".into()]).unwrap();
+        assert_eq!(c.vehicle(ids[0]).unwrap().number, "0031");
+        assert!(market::set_number(&mut c, ids[0], Some("101")).is_err());
+        let d = tick(&mut c, &delivery);
+        assert_eq!(d[0].numbers[1], "101");
+        assert_ne!(d[0].numbers[0], "101");
+        assert!(market::validate_numbers(&c, &["new".into(), "new".into()], 2).is_err());
+        assert!(market::validate_numbers(&c, &["1234567890123".into()], 1).is_err());
     }
 
     #[test]

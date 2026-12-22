@@ -31,10 +31,10 @@ pub const LOT_COLS: i32 = 48;
 pub const LOT_ROWS: i32 = 64;
 /// A plot of land more, beside it (to the east): 40 m.
 pub const LAND_COLS: i32 = 20;
-pub const LAND_MAX: u32 = 2;
+pub const LAND_MAX: u32 = 10;
 /// What the plots cost (Realistic, at founding): about €35 a m² of industrial land on the edge
 /// of a town, the second one dearer.
-const LAND_COST: [Cents; 2] = [180_000_00, 240_000_00];
+const LAND_COST: [Cents; 10] = [180_000_00, 240_000_00, 300_000_00, 360_000_00, 420_000_00, 480_000_00, 540_000_00, 600_000_00, 660_000_00, 720_000_00];
 /// The lane from the gate into the yard, kept free.
 pub const GATE: Rect = Rect { x: 20, y: 54, w: 8, h: 10 };
 
@@ -283,8 +283,56 @@ pub fn demolish(c: &mut Company, id: u32) -> Result<(), &'static str> {
         return Err("A bus is being worked on in it.");
     }
     c.site.layout.remove(k);
+    c.site.parking_assignments.retain(|p| p.module != id);
     c.site.set_level(area, after);
     reconcile(&mut c.site);
+    Ok(())
+}
+
+/// Bays in the same order as the yard renderer. Each key survives moving its module.
+pub fn parking_bays(s: &Site) -> Vec<(u32, u32)> {
+    let mut site = s.clone();
+    reconcile(&mut site);
+    let mut modules: Vec<_> = site.layout.iter().filter(|p| p.area == Area::Parking).collect();
+    modules.sort_by_key(|p| (p.y, p.x));
+    modules.into_iter().flat_map(|m| (0..depot::SPACES_PER_LEVEL).map(move |slot| (m.id, slot))).collect()
+}
+
+/// Occupancy of the physical bays, plus buses in the street. Explicit placements take priority.
+pub fn parked(c: &Company) -> (Vec<Option<u32>>, Vec<u32>) {
+    let bays = parking_bays(&c.site);
+    let mut slots = vec![None; bays.len()];
+    let mut fleet: Vec<_> = c.fleet.iter().filter(|v| v.held_on(&c.date) && !v.in_workshop(&c.date)).collect();
+    fleet.sort_by_key(|v| (v.number.len(), v.number.clone()));
+    for a in &c.site.parking_assignments {
+        if !fleet.iter().any(|v| v.id == a.vehicle) || slots.contains(&Some(a.vehicle)) { continue; }
+        if let Some(i) = bays.iter().position(|b| *b == (a.module, a.slot)) { if slots[i].is_none() { slots[i] = Some(a.vehicle); } }
+    }
+    let mut street = Vec::new();
+    for v in fleet {
+        if slots.contains(&Some(v.id)) { continue; }
+        if let Some(i) = slots.iter().position(Option::is_none) { slots[i] = Some(v.id); } else { street.push(v.id); }
+    }
+    (slots, street)
+}
+
+/// Move a parked vehicle to a bay. If occupied, swap the two buses; a street bus displaces the other to the street.
+pub fn move_bus(c: &mut Company, id: u32, module: u32, slot: u32) -> Result<(), &'static str> {
+    reconcile(&mut c.site);
+    let bays = parking_bays(&c.site);
+    let Some(to) = bays.iter().position(|b| *b == (module, slot)) else { return Err("This parking space does not exist.") };
+    let (mut slots, street) = parked(c);
+    let from = slots.iter().position(|v| *v == Some(id));
+    if from.is_none() && !street.contains(&id) { return Err("This bus is not at the depot."); }
+    let active = |id| c.clock.today.as_ref().filter(|s| s.date == c.date).is_some_and(|s| { let n = c.clock.minute as i32; super::control::busy(s).iter().any(|&(v, start, end)| v == id && start <= n && n < end) });
+    if active(id) || slots[to].is_some_and(active) { return Err("A bus on duty cannot be moved."); }
+    if let Some(from) = from { slots.swap(from, to); } else { slots[to] = Some(id); }
+    // Save the entire occupancy so unassigned buses do not reshuffle after the move. Keep workshop reservations where possible.
+    let previous = std::mem::take(&mut c.site.parking_assignments);
+    c.site.parking_assignments = bays.iter().zip(slots).filter_map(|(&(module, slot), vehicle)| vehicle.map(|vehicle| depot::ParkingAssignment { vehicle, module, slot })).collect();
+    for a in previous {
+        if c.vehicle(a.vehicle).is_some_and(|v| v.in_workshop(&c.date)) && bays.contains(&(a.module, a.slot)) && !c.site.parking_assignments.iter().any(|p| p.module == a.module && p.slot == a.slot) { c.site.parking_assignments.push(a); }
+    }
     Ok(())
 }
 
@@ -429,6 +477,39 @@ mod tests {
     }
 
     #[test]
+    fn reborn_depot_parking_swaps_and_persists() {
+        use super::super::{market, model::{BusSize, Drive, Tenure}};
+        let mut c = company();
+        c.site.parking = 2;
+        reconcile(&mut c.site);
+        let bus = market::tests::bus("Test bus", BusSize::Solo, Drive::Diesel);
+        let date = c.date.clone();
+        let a = market::add_vehicle(&mut c, &bus, date.clone(), 0.0, 100.0, Tenure::Owned { paid: 100, new_value: 100 }, "");
+        let b = market::add_vehicle(&mut c, &bus, date, 0.0, 100.0, Tenure::Owned { paid: 100, new_value: 100 }, "");
+        let bays = parking_bays(&c.site);
+        let (m,s) = bays[1];
+        move_bus(&mut c, a, m, s).unwrap();
+        assert_eq!(parked(&c).0[0..2], [Some(b), Some(a)]);
+        let (m,s) = bays[23];
+        move_bus(&mut c, a, m, s).unwrap();
+        let saved = serde_json::to_string(&c).unwrap();
+        let mut restored: Company = serde_json::from_str(&saved).unwrap();
+        assert_eq!(parked(&restored).0[23], Some(a));
+        assert!(move_bus(&mut restored, a, m, 99).is_err());
+        market::scrap(&mut restored, a).unwrap();
+        assert!(!parked(&restored).0.contains(&Some(a)));
+        assert!(restored.vehicle(a).is_none());
+    }
+
+    #[test]
+    fn reborn_depot_can_fit_twenty_four_parking_blocks() {
+        let mut s = Site { parking: Area::Parking.max(), workshop: 6, wash: 4, fuel: 6, charging: 10, offices: 3, ..Site::default() };
+        reconcile(&mut s);
+        assert_eq!(parking_bays(&s).len(), 288);
+        clear(&s);
+    }
+
+    #[test]
     fn more_land_is_bought_beside_the_yard() {
         let mut c = company();
         let w = owned(&c.site).w;
@@ -436,7 +517,7 @@ mod tests {
         let cash = c.cash;
         buy_land(&mut c).unwrap();
         assert_eq!((owned(&c.site).w, c.cash), (w + LAND_COLS, cash - cost));
-        buy_land(&mut c).unwrap();
+        for _ in 1..LAND_MAX { buy_land(&mut c).unwrap(); }
         assert_eq!(buy_land(&mut c), Err("There is no more land to buy here."));
         assert!(land_cost(&c).is_none());
     }

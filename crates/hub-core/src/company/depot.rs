@@ -96,7 +96,7 @@ impl Area {
     /// The highest level it can be built to.
     pub fn max(self) -> u32 {
         match self {
-            Area::Parking => 8,
+            Area::Parking => 24,
             Area::Workshop => 6,
             Area::Wash => 4,
             Area::Fuel => 6,
@@ -510,6 +510,14 @@ pub struct Job {
     pub livery: Option<String>,
 }
 
+/// A bus assigned to a specific physical parking bay.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParkingAssignment {
+    pub vehicle: u32,
+    pub module: u32,
+    pub slot: u32,
+}
+
 /// The depot as it is built.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Site {
@@ -531,6 +539,8 @@ pub struct Site {
     /// Where the modules stand (`yard`; empty in a file of before: laid out as it is built).
     #[serde(default)]
     pub layout: Vec<super::yard::Placed>,
+    #[serde(default)]
+    pub parking_assignments: Vec<ParkingAssignment>,
     /// The plots of land bought beside the yard.
     #[serde(default)]
     pub land: u32,
@@ -583,6 +593,7 @@ impl Default for Site {
             clean: clean_start(),
             job_counter: 0,
             layout: Vec::new(),
+            parking_assignments: Vec::new(),
             land: 0,
             placed_counter: 0,
             upgrades: Vec::new(),

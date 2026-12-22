@@ -1079,7 +1079,7 @@ impl Company {
         loop {
             self.counters.fleet_number = self.counters.fleet_number.max(100) + 1;
             let n = self.counters.fleet_number.to_string();
-            if !self.fleet.iter().any(|v| v.number == n) {
+            if !self.fleet.iter().any(|v| v.number == n) && !self.dealer.orders.iter().any(|o| o.contract.fleet_numbers.iter().any(|x| x.trim() == n)) {
                 return n;
             }
         }

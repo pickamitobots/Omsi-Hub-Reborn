@@ -52,7 +52,7 @@ const ICONS = { parking: 'local_parking', workshop: 'construction', wash: 'water
 
 const still = () => document.documentElement.classList.contains('hub-still');
 
-export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placing, onPlaced, flat }) {
+export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placing, onPlaced, flat, moving, onMove, onCancelMove }) {
   const canvas = useRef(null);
   const tags = useRef(null);
   const r = useRef(null);
@@ -450,10 +450,26 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
     } else view.aim({ yaw: c.yaw - dx * 0.008, pitch: c.pitch + dy * 0.006 }, true);
     if (under !== null) setUnder(null);
   };
+  useEffect(() => {
+    if (!moving) return;
+    const cancel = (e) => { if(e.key==="Escape"){e.preventDefault();e.stopImmediatePropagation();onCancelMove?.();} };
+    window.addEventListener("keydown",cancel,true);
+    return ()=>window.removeEventListener("keydown",cancel,true);
+  },[moving]);
   const up = (e) => {
     const g = drag.current;
     drag.current = null;
     if (!g) return;
+    if (g.moved < 4 && moving && !placing) {
+      if(e.button===2){onCancelMove?.();return;}
+      if(e.button!==0)return;
+      const sc=scene.current,view=r.current; if(!sc||!view)return;
+      const bus=busAt(e);
+      let slot=bus && sc.parkingSlots.find(p=>p.vehicle===bus.id);
+      if(!slot){const hit=view.ground(...at(e)); if(hit){const b=sc.bounds,x=hit[0]+(b.x0+b.x1)/2,z=hit[1]+(b.z0+b.z1)/2;slot=sc.parkingSlots.find(p=>x>=p.x0&&x<p.x1&&z>=p.z0&&z<p.z1);}}
+      if(slot && slot.vehicle!==selected) onMove?.(slot);
+      return;
+    }
     if (g.moved < 4 && placing) {
       if (e.button === 2) onPlaced?.();
       else if (e.button === 0) putDown();
@@ -485,9 +501,9 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
   };
   const tip = under && s?.buses.find((b) => b.id === under);
   const card = sel && s?.picks.find((o) => o.id === sel);
-  const hint = placing ? tr('Click to put it down, R to turn it, Esc to stop') : flat ? tr('Drag to move, scroll to zoom') : tr('Drag to turn, right-drag to move, scroll to zoom');
+  const hint = moving ? tr("Click a parking space or another bus to swap places") : placing ? tr('Click to put it down, R to turn it, Esc to stop') : flat ? tr('Drag to move, scroll to zoom') : tr('Drag to turn, right-drag to move, scroll to zoom');
   return html`<div class="cm-plan cm-plan3d" data-buses=${s ? s.buses.length : 0} data-people=${crowd.current} style=${`width:${w}px;height:${h}px`}>
-    <canvas key=${level} ref=${canvas} class=${under ? 'on-bus' : ''} style=${`width:${w}px;height:${h}px`} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerLeave=${() => {
+    <canvas key=${level} ref=${canvas} class=${under || moving ? 'on-bus' : ''} style=${`width:${w}px;height:${h}px`} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerLeave=${() => {
       pointer.current = null;
       if (!drag.current && under !== null) setUnder(null);
     }} onContextMenu=${(e) => e.preventDefault()}></canvas>
@@ -498,7 +514,7 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
       <${Btn} kind="ghost" icon="refresh" label=${tr('Turn')} onClick=${() => setRot((k) => (k + 1) % 4)} />
       <${Btn} kind="ghost" icon="close" label=${tr('Stop')} onClick=${() => onPlaced?.()} />
     </div>`}
-    ${card && !placing && html`<div class="dp-card">
+    ${card && !placing && !moving && html`<div class="dp-card">
       <b>${card.title}</b>
       <span>${card.works || card.what}</span>
       ${!card.building && html`<div class="row">

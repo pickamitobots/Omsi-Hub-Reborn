@@ -162,35 +162,9 @@ fn bus_at(c: &Company, v: &co::Vehicle) -> Value {
 /// its own space - the fleet's order -, out on its tours or not: one going to the workshop
 /// leaves its space free for a bus of the street meanwhile, and the others stay where they are
 /// (the 3D yard has a bus drive where it goes, not the whole yard move up).
-fn spaces(c: &Company, held: &[&co::Vehicle]) -> Vec<Value> {
-    let today = &c.date;
-    let n = c.site.spaces();
-    let mut slots: Vec<Option<&co::Vehicle>> = vec![None; n.min(held.len())];
-    let mut over = Vec::new();
-    for (k, v) in held.iter().enumerate() {
-        if v.in_workshop(today) {
-            continue;
-        }
-        if k < n {
-            slots[k] = Some(v);
-        } else {
-            over.push(*v);
-        }
-    }
-    let mut street = Vec::new();
-    for v in over {
-        match slots.iter().position(Option::is_none) {
-            Some(k) => slots[k] = Some(v),
-            None => street.push(v),
-        }
-    }
-    let mut out: Vec<Value> = slots.iter().map(|v| v.map_or(Value::Null, |v| bus_at(c, v))).collect();
-    // (the street after every space the yard draws)
-    if !street.is_empty() {
-        out.resize(n, Value::Null);
-    }
-    out.extend(street.iter().map(|v| bus_at(c, v)));
-    out
+fn spaces(c: &Company, _held: &[&co::Vehicle]) -> Vec<Value> {
+    let (slots, street) = yard::parked(c);
+    slots.into_iter().chain(street.into_iter().map(Some)).map(|id| id.and_then(|id| c.vehicle(id)).map_or(Value::Null, |v| bus_at(c, v))).collect()
 }
 
 /// The yard from above (`depot::plan`): what is built, being built, where the buses stand, and
@@ -228,6 +202,7 @@ fn plan(c: &Company) -> Value {
         "offices": offices, "hall": hall, "wash": wash, "fuel": fuel, "parking": parking,
         "in_ws": in_ws.iter().map(|v| bus_at(c, v)).collect::<Vec<_>>(),
         "parked": spaces(c, &fleet),
+        "parking_bays": yard::parking_bays(&c.site).iter().map(|(module, slot)| json!({ "module": module, "slot": slot })).collect::<Vec<_>>(),
         "layout": layout(c),
         "upgrades": c.site.upgrades.iter().map(|u| u.key()).collect::<Vec<_>>(),
         "look": look(&c.site.look),
@@ -465,6 +440,13 @@ pub fn act(s: &mut Session, what: &str, args: &Value) -> Option<Answer> {
                     s.say(trf("Building work has begun: %{what}.", &[("what", &tr(a.label()))]), false);
                     Ok(json!({ "ok": true }))
                 }
+                Err(p) => popup_answer(p),
+            }
+        }
+        "depot_move_bus" => {
+            let (id, module, slot) = (u32_arg(args, "id"), u32_arg(args, "module"), u32_arg(args, "slot"));
+            match apply(s, |c| yard::move_bus(c, id, module, slot)) {
+                Ok(()) => Ok(json!({ "ok": true })),
                 Err(p) => popup_answer(p),
             }
         }

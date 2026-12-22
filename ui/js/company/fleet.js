@@ -199,6 +199,7 @@ export function VehicleDialog({ d }) {
   const close = () => setCo({ dialog: null });
   if (useGone(v, close) || !v) return null;
   const foot = html`
+    ${v.scrap && html`<${Btn} kind="danger" icon="delete_forever" label=${v.scrap} onClick=${() => setCo({ dialog: { kind: "confirm", what: "scrap", id: d.id } })} />`}
     <${Btn} kind="danger" label=${v.sell} onClick=${() => setCo({ dialog: { kind: 'confirm', what: 'sell', id: d.id } })} />
     <${Btn} icon="construction" label=${v.service} onClick=${() => act('bus_service', { id: d.id })} />
     <${Btn} icon="groups" label=${v.train} onClick=${() => (setUi('people', { tab: 2, group: 1, first: 0 }), setCo({ dialog: null }), goTab(2))} />
@@ -246,7 +247,7 @@ export function NewDialog({ d }) {
   // (the bus no more at the dealer: closed - left open with nothing drawn, it held the clock)
   if (useGone(v, close) || !v) return null;
   const take = async () => {
-    const r = await act('new_take', { file: d.file, livery: d.livery || '', how: d.how || 0, days: d.days || 7 });
+    const r = await act('new_take', { file: d.file, livery: d.livery || '', how: d.how || 0, days: d.days || 7, number: d.number || '' });
     if (r?.joined != null) {
       setUi('fleet', { tab: 0 });
       close();
@@ -257,6 +258,7 @@ export function NewDialog({ d }) {
     <div class="co-busdialog">
       <${BusSide} file=${v.file} name=${v.name} kind=${v.bus_kind} livery=${v.livery} onLivery=${(p) => put({ livery: p })} note=${v.design_note} />
       <div class="right">
+        <label style="display:flex;align-items:center;gap:12px;margin-bottom:12px"><span>${tr("Fleet number")}</span><input maxlength="12" value=${d.number||""} placeholder=${tr("Automatic")} onInput=${e=>put({number:e.currentTarget.value})} /></label>
         <${Seg} value=${v.how} options=${v.hows.map((h, k) => [k, h])} onChange=${(k) => put({ how: k })} style="height:40px;margin-bottom:18px" />
         ${v.how === 0
           ? html`${v.rows.map((r) => html`<${PriceRow} r=${r} />`)}<p class="co-para" style="margin-top:12px">${v.text}</p>`

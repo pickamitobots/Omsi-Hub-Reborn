@@ -179,6 +179,10 @@ fn confirm(s: &mut Session, args: &Value) -> Value {
     let id = args.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
     let name = args.get("name").and_then(Value::as_str).unwrap_or("").to_string();
     let (title, text, button, icon, danger) = match what {
+        "scrap" => {
+            let Some(v) = c.vehicle(id) else { return json!({ "gone": true }) };
+            (format!("{} {}", v.number, v.name), tr("Permanently scrap this bus? It leaves the fleet and its future roster assignments without any sale proceeds. This cannot be undone."), tr("Scrap bus"), "warning", true)
+        }
         "sell" => {
             let Some(v) = c.vehicle(id) else { return json!({ "gone": true }) };
             let amount = co::market::sale_offer(&c, v);
@@ -1061,6 +1065,7 @@ pub fn act(s: &mut Session, what: &str, args: &Value, _p: &dyn crate::Platform) 
         }
         // a confirmation answered
         "confirmed" => match str_of("what").as_str() {
+            "scrap" => done(apply(s, |c| co::market::scrap(c, id))),
             "sell" => done(apply(s, |c| co::market::sell(c, id)).map(|_| ())),
             "dismiss" => match apply(s, |c| co::staff::dismiss(c, id)) {
                 Ok(until) => {

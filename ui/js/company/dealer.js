@@ -164,7 +164,13 @@ const IconLine = ({ l }) => l && html`<div class=${'co-iconline t-' + l.tone}><$
 
 /** A model of the showroom or one of the day's offers (`dealer::model_sheet`, `offer_sheet`):
  * what it is, and the quick buy or the way to the talk. */
+function FleetNumbers({ count, numbers, change, readonly = false }) {
+  return html`<div style="margin:10px 0"><div class="co-caps">${tr("Fleet numbers")}</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:6px;margin-top:6px">${Array.from({length:count}, (_,i) => html`<label key=${i} style="display:flex;align-items:center;gap:4px"><span>${i+1}.</span><input aria-label=${tr("Fleet number")+" "+(i+1)} maxlength="12" value=${numbers[i]||""} placeholder=${tr("Automatic")} disabled=${readonly} style="min-width:0;width:100%" onInput=${e=>change(i,e.currentTarget.value)} /></label>`)}</div></div>`;
+}
+
 function ModelSheet({ v, sheet, close }) {
+  const [numbers,setNumbers] = useState([]);
+  const changeNumber = (i,n) => setNumbers(old => { const a=old.slice(); a[i]=n; return a; });
   const sideW = Math.max(280, Math.min(340, (1120 - 56) * 0.3));
   const foot = html`
     <${Btn} icon="sports_score" label=${v.test} title=${v.test_tip} onClick=${() => sheet('test')} />
@@ -172,7 +178,7 @@ function ModelSheet({ v, sheet, close }) {
     <span class="rest"></span>
     <${Btn} label=${v.close} onClick=${close} />
     <${Btn} icon=${v.quick ? 'forum' : 'payments'} label=${v.other} onClick=${() => sheet('set', { quick: !v.quick })} />
-    <${Btn} kind="primary" icon=${v.quick ? 'payments' : 'forum'} label=${v.main} onClick=${() => sheet('main')} />`;
+    <${Btn} kind="primary" icon=${v.quick ? 'payments' : 'forum'} label=${v.main} onClick=${() => sheet('main', { fleet_numbers: Array.from({length:v.count},(_,i)=>numbers[i]||'') })} />`;
   return html`<${Dialog} icon=${v.icon} title=${v.title} w=${1120} h=${760} onClose=${close} foot=${foot}>
     <div style=${`display:grid;grid-template-columns:${sideW}px minmax(0,1fr);gap:30px`}>
       <${Side} v=${v} sheet=${sheet} w=${sideW} />
@@ -183,6 +189,7 @@ function ModelSheet({ v, sheet, close }) {
         ${v.lock && html`<div class="co-iconline t-warn" style="font-size:var(--co-body)"><${Icon} name="lock" size=${18} /><span>${v.lock}</span></div>`}
         ${v.max > 1 && html`<${Slider} label=${v.count_label} value=${v.count} min=${1} max=${v.max} onChange=${(n) => sheet('set', { count: n })} style="height:36px;margin-bottom:10px" />`}
         ${v.quick && html`<${Seg} value=${v.pay} options=${v.pays.map((p, k) => [k, p])} onChange=${(k) => sheet('set', { pay: k })} style="height:38px;margin-bottom:10px" />`}
+        ${v.quick && html`<${FleetNumbers} count=${v.count} numbers=${numbers} change=${changeNumber} />`}
         <${IconLine} l=${v.standing} /><${IconLine} l=${v.bulk} />
         ${v.quick
           ? v.price_rows.map((r) => html`<${PriceRow} r=${r} h=${r.strong ? 36 : 33} />`)
@@ -299,6 +306,8 @@ function Signature({ s, onChange }) {
 
 /** The purchase contract (`dealer::contract_sheet`). */
 function ContractSheet({ v, sheet, close }) {
+  const [numbers,setNumbers] = useState(v.fleet_numbers || []);
+  const changeNumber = (i,n) => setNumbers(old => { const a=old.slice(); a[i]=n; return a; });
   const sig = useRef({ strokes: v.signature.strokes, name: v.signature.name });
   const keep = (strokes, name) => {
     sig.current = { strokes, name };
@@ -308,15 +317,16 @@ function ContractSheet({ v, sheet, close }) {
     ? html`<span class="rest"></span><${Btn} kind="primary" label=${v.close} onClick=${close} />`
     : html`<span class=${'rest' + (v.armed ? ' t-warn' : '')} style="font-size:var(--co-note)">${v.armed ? v.armed_text : sig.current.strokes.length || sig.current.name.trim() ? '' : v.unsigned}</span>
       <${Btn} kind=${v.armed ? 'danger' : ''} label=${v.cancel} onClick=${close} />
-      <${Btn} kind="primary" icon="check_circle" label=${v.sign} onClick=${() => sheet('sign', sig.current)} />`;
+      <${Btn} kind="primary" icon="check_circle" label=${v.sign} onClick=${() => sheet('sign', { ...sig.current, fleet_numbers: Array.from({length:v.count},(_,i)=>numbers[i]||'') })} />`;
   return html`<${Dialog} icon=${v.icon} title=${v.title} w=${1060} h=${860} onClose=${close} foot=${foot} bodyStyle="display:flex;flex-direction:column">
     <${Parties} p=${v.parties} />
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;flex:1;min-height:0">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;flex:1;min-height:0;overflow:auto">
       <div>
         <div class="co-caps" style="margin-bottom:8px">${v.bus_caps}</div>
         ${v.bus.map((r) => html`<${PriceRow} r=${r} h=${31} />`)}
         ${v.delivery && html`<${Seg} value=${v.delivery.value} options=${v.delivery.options.map((o, k) => [k, o])} onChange=${(k) => sheet('set', { quick: k === 1 })} style="height:36px;margin:4px 0 6px" />`}
         ${v.after.map((r) => html`<${PriceRow} r=${r} h=${31} />`)}
+        <${FleetNumbers} count=${v.count} numbers=${numbers} change=${changeNumber} readonly=${v.readonly} />
         <div class="co-caps" style="margin-top:10px">${v.extras_caps}</div>
         <p style="font-size:var(--co-rows);margin-top:6px">${v.extras}</p>
       </div>

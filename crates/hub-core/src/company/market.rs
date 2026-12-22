@@ -223,10 +223,17 @@ pub(crate) fn add_vehicle(c: &mut Company, bus: &MarketBus, built: String, km: f
 /// A bus into the fleet with its registration: the plate it came with (none: a British model's
 /// of its date of first registration, else the company's - `registrations::plate_for`).
 pub(crate) fn add_registered(c: &mut Company, bus: &MarketBus, reg: Registered, km: f64, condition: f64, tenure: Tenure, livery: &str) -> u32 {
+    add_registered_numbered(c, bus, reg, km, condition, tenure, livery, &[], None)
+}
+
+pub(crate) fn add_registered_numbered(c: &mut Company, bus: &MarketBus, reg: Registered, km: f64, condition: f64, tenure: Tenure, livery: &str, reserved: &[String], chosen: Option<&str>) -> u32 {
     c.counters.vehicle += 1;
     let id = c.counters.vehicle;
-    let number = c.next_fleet_number();
-    let plate = if reg.plate.trim().is_empty() { registrations::plate_for(c, bus, &number, &reg.built, id) } else { reg.plate.trim().to_string() };
+    let mut automatic = c.next_fleet_number();
+    while reserved.iter().any(|n| n.trim() == automatic) { automatic = c.next_fleet_number(); }
+    let chosen = chosen.map(str::trim).filter(|n| !n.is_empty());
+    let number = chosen.unwrap_or(&automatic).to_string();
+    let plate = if reg.plate.trim().is_empty() { registrations::plate_for(c, bus, &automatic, &reg.built, id) } else { reg.plate.trim().to_string() };
     let next_service_km = ((km / SERVICE_KM).floor() + 1.0) * SERVICE_KM;
     c.fleet.push(Vehicle {
         id,
@@ -249,7 +256,7 @@ pub(crate) fn add_registered(c: &mut Company, bus: &MarketBus, reg: Registered, 
         region: Some(bus.region),
         age_from: reg.from,
         built_auto: None,
-        number_auto: None,
+        number_auto: chosen.map(|_| automatic),
     });
     id
 }
@@ -284,7 +291,7 @@ pub fn set_number(c: &mut Company, id: u32, number: Option<&str>) -> Result<(), 
     let number = number.map(str::trim).filter(|n| !n.is_empty());
     let Some(v) = c.vehicle(id) else { return Err("This bus is not in the fleet.") };
     let (own, auto) = (v.number.clone(), v.number_auto.clone());
-    let taken = |c: &Company, n: &str| c.fleet.iter().any(|x| x.id != id && x.number == n);
+    let taken = |c: &Company, n: &str| c.fleet.iter().any(|x| x.id != id && x.number == n) || c.dealer.orders.iter().any(|o| o.contract.fleet_numbers.iter().any(|x| x.trim() == n));
     let (number, auto) = match number {
         Some(n) if n.chars().count() > 12 => return Err("A fleet number has at most 12 characters."),
         Some(n) if taken(c, n) => return Err("Another bus of the fleet has this number."),
@@ -300,6 +307,17 @@ pub fn set_number(c: &mut Company, id: u32, number: Option<&str>) -> Result<(), 
     let v = c.fleet.iter_mut().find(|v| v.id == id).unwrap();
     v.number = number;
     v.number_auto = auto;
+    Ok(())
+}
+
+/// Validate requested fleet numbers before any money is booked. Empty entries are automatic.
+pub fn validate_numbers(c: &Company, numbers: &[String], count: u32) -> Result<(), &'static str> {
+    if numbers.len() > count as usize { return Err("Too many fleet numbers."); }
+    let mut seen = std::collections::BTreeSet::new();
+    for n in numbers.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+        if n.chars().count() > 12 { return Err("A fleet number has at most 12 characters."); }
+        if !seen.insert(n) || c.fleet.iter().any(|v| v.number == n) || c.dealer.orders.iter().any(|o| o.contract.fleet_numbers.iter().any(|x| x.trim() == n)) { return Err("This fleet number is already in use or reserved."); }
+    }
     Ok(())
 }
 
@@ -523,7 +541,25 @@ pub fn sell(c: &mut Company, id: u32) -> Result<Cents, &'static str> {
     }
     book_part_month(c, &v, &today);
     c.fleet.retain(|x| x.id != id);
+    c.site.parking_assignments.retain(|p| p.vehicle != id);
     Ok(amount)
+}
+
+/// Permanently dispose of an owned bus without sale proceeds.
+pub fn scrap(c: &mut Company, id: u32) -> Result<(), &'static str> {
+    let Some(v) = c.vehicle(id).cloned() else { return Err("This bus is not in the fleet.") };
+    if !matches!(v.tenure, Tenure::Owned { .. }) { return Err("Only owned buses can be scrapped."); }
+    if c.clock.today.as_ref().filter(|s| s.date == c.date).is_some_and(|s| { let n = c.clock.minute as i32; super::control::busy(s).iter().any(|&(v, _, end)| v == id && n < end) }) { return Err("A bus with duties still scheduled today cannot be scrapped."); }
+    let today = c.date.clone();
+    book_part_month(c, &v, &today);
+    c.fleet.retain(|x| x.id != id);
+    c.site.parking_assignments.retain(|p| p.vehicle != id);
+    c.site.jobs.retain(|j| j.vehicle != id);
+    for tour in &mut c.planning.week { if tour.bus == Some(id) { tour.bus = None; } }
+    c.planning.fills.retain(|f| !matches!(f.fill, super::plan::Fill::Bus { id: bus } if bus == id));
+    c.dealer.warranties.retain(|w| w.vehicle != id);
+    c.dealer.free_services.retain(|v| *v != id);
+    Ok(())
 }
 
 /// Send a bus to the workshop for a service: a job of the workshop's (`depot::order`) that

@@ -163,6 +163,7 @@ pub fn vehicle_view(s: &mut Session, args: &Value) -> Value {
         "rows": rows, "status": status, "tone": tone,
         "crew": crew_json(&c, id),
         "age": super::age::age_switch(v.age_from == co::registrations::AgeFrom::Manual, &v.built),
+        "scrap": matches!(v.tenure, Tenure::Owned { .. }).then(|| tr("Scrap bus")),
         "sell": tr(if matches!(v.tenure, Tenure::Owned { .. }) { "Sell" } else { "Give back" }),
         "service": tr("Service tomorrow"), "train": tr("Train drivers"), "close": tr("Close"),
     })
@@ -313,7 +314,13 @@ pub fn act(s: &mut Session, what: &str, args: &Value) -> Option<Result<Value, St
             if !c.can_pay(cost) {
                 return Some(popup(super::popup(s, kit::no_cash(&c, cost))));
             }
-            match apply(s, |c| if how == 0 { market::lease(c, &bus, &paint) } else { market::rent(c, &bus, days, &paint) }) {
+            let number = str_of("number");
+            match apply(s, |c| {
+                market::validate_numbers(c, std::slice::from_ref(&number), 1)?;
+                let id = if how == 0 { market::lease(c, &bus, &paint) } else { market::rent(c, &bus, days, &paint) }?;
+                if !number.trim().is_empty() { market::set_number(c, id, Some(&number))?; }
+                Ok(id)
+            }) {
                 Ok(id) => {
                     joined(s, id);
                     Ok(json!({ "joined": id }))
