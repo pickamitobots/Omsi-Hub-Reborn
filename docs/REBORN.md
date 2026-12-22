@@ -1,6 +1,6 @@
 # Omsi-Hub Reborn — initial development track
 
-**Status: prototype / not a release.** The desktop launcher can be built; the bundled game runtime is not yet a verified build.
+**Status: 1.0.0 public preview (Windows launcher only).** The bundled game runtime is not yet a verified build; the separate installed openOMSI fallback is required.
 
 ## Source lineage
 
@@ -36,7 +36,7 @@ node tools/stage-reborn-windows.mjs <path-to-built-launcher.exe> <clean-runtime-
 
 Launch `Omsi-Hub-Reborn.exe` from the generated portable folder, select the original OMSI 2 installation, and verify that no separately installed openOMSI is needed. This is a staging recipe, not an installer or a game build. macOS and Linux packaging follow only after the Windows engine is proven.
 
-## Required validation before release
+## Required validation before a stable bundled-runtime release
 
 1. Build launcher and engine from pinned sources using their documented build environments. Verify engine executable version and plugin ABI; do not lower compatibility gates.
 2. Start the staged launcher on a clean Windows profile; confirm runtime recognition, plugin install, and a free drive using original OMSI 2 content. Verify settings and runtime files do not collide with existing installations.
@@ -44,4 +44,4 @@ Launch `Omsi-Hub-Reborn.exe` from the generated portable folder, select the orig
 4. Retest the 1.2.0–1.2.2 changes: RosterFlow duty cards (PDF), roster split and long duties, company session duties and vehicles, custom lines and depot data, invitations and friend joining, Companion heartbeat and startup/crash fixes, and the game-loading plugin time budget.
 5. The 1.2.2 online endpoint is inherited as code, not as permission to operate the old service. Verify availability and authorization; use a local account for tests and set up Reborn-owned services before offering online functionality.
 6. Verify migration from backed-up 1.1.1 company saves, settings and mods, without modifying original copies. Repeat on Linux/macOS after a supported bundle layout is implemented.
-7. Do not tag or publish a release until the runtime and company-traffic tests pass. Configure Reborn's own updater signing only when there is a trusted release pipeline.
+7. Do not publish a stable bundled-runtime release until the runtime and company-traffic tests pass. Configure Reborn's own updater signing only when there is a trusted release pipeline.

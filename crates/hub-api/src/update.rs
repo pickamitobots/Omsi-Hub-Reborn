@@ -53,7 +53,8 @@ pub fn current_version() -> &'static str {
 /// A version's numbers (`v0.2.10` → [0, 2, 10]); None for a test build (`-beta1`) or no
 /// version.
 pub fn parse_version(s: &str) -> Option<Vec<u64>> {
-    let s = s.trim().trim_start_matches(['v', 'V']);
+    let s = s.trim();
+    let s = s.strip_prefix("reborn-").unwrap_or(s).trim_start_matches(['v', 'V']);
     if s.is_empty() || s.contains('-') {
         return None;
     }
@@ -549,6 +550,8 @@ mod tests {
     #[test]
     fn versions_are_compared_by_their_numbers() {
         assert_eq!(parse_version("v0.2.10"), Some(vec![0, 2, 10]));
+        assert_eq!(parse_version("reborn-v1.0.0"), Some(vec![1, 0, 0]));
+        assert_eq!(parse_version("reborn-v1.0.0-beta.1"), None);
         assert_eq!(parse_version("1.0"), Some(vec![1, 0]));
         assert_eq!(parse_version("0.3.0+build7"), Some(vec![0, 3, 0]));
         assert_eq!(parse_version("0.3.0-beta1"), None);

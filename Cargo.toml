@@ -32,11 +32,11 @@ default-members = [
 ]
 
 [workspace.package]
-version = "1.2.2"
+version = "1.0.0"
 edition = "2021"
 license = "LicenseRef-Proprietary"
 authors = ["Omsi-Hub"]
-repository = "https://github.com/Omsi-Hub/Omsi-Hub-Addon"
+repository = "https://github.com/pickamitobots/Omsi-Hub-Reborn"
 rust-version = "1.90"
 
 [workspace.dependencies]
