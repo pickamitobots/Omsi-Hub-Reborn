@@ -20,6 +20,7 @@ const SELFTEST = !!window.__OMSIHUB_SELFTEST__ || new URLSearchParams(location.s
 /** hub_boot again (after the setup, or a change of the settings). */
 export async function boot() {
   const b = await call('hub_boot');
+  b.languages = (b.languages || ['en']).map(code => code.toLowerCase());
   // (the pages leave out what a check would wait for: the opening, the updates)
   if (SELFTEST) b.selftest = true;
   set({ boot: b, setup: b.setup_needed });

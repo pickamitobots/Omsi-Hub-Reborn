@@ -28,9 +28,10 @@ export async function setLanguage(next) {
   set({ lang: l });
 }
 
-/** The system's language, two letters. */
+/** Prefer the European Portuguese locale when the system explicitly uses it. */
 export function systemLanguage() {
-  return (navigator.language || 'en').slice(0, 2).toLowerCase();
+  const l=(navigator.language || 'en').toLowerCase();
+  return l === 'pt-pt' ? l : l.slice(0, 2);
 }
 
 /** `text` in the player's language, `%{name}` filled from `vars`. */

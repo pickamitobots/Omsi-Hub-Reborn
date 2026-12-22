@@ -235,7 +235,7 @@ function Foot({ step, v }) {
 /** A language's flag: the bar's four as the bar has them, the others as simple as they still
  * read small (`welcome::paint_flag`). */
 function LangFlag({ code }) {
-  if (['en', 'de', 'fr', 'nl', 'pt-PT'].includes(code)) return html`<span class="hub-wflag"><${Flag} code=${code} /></span>`;
+  if (['en', 'de', 'fr', 'nl', 'pt-pt'].includes(code)) return html`<span class="hub-wflag"><${Flag} code=${code} /></span>`;
   const rows = (parts) => parts.map((c, k) => html`<rect x="0" y=${(20 * k) / parts.length} width="30" height=${20 / parts.length + 0.05} fill=${c} />`);
   const body = { ru: rows(['#ffffff', '#0039a6', '#d52b1e']), uk: rows(['#0057b7', '#ffd700']), pl: rows(['#ffffff', '#dc143c']), es: rows(['#aa151b', '#f1bf00', '#f1bf00', '#aa151b']) }[code];
   if (!body) return html`<span class="hub-wflag script">${code.toUpperCase()}</span>`;

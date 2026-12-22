@@ -28,6 +28,7 @@ function Web({ onLeave }) {
 export async function mount(el, { id, onLeave } = {}) {
   document.documentElement.classList.add('hub');
   const b = await call('hub_boot');
+  b.languages = (b.languages || ['en']).map(code => code.toLowerCase());
   set({ boot: b, setup: false });
   await setLanguage(b.settings.language);
   enterCompany({ chooser: null, want: id || null });
