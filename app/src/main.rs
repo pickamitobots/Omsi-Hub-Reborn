@@ -63,9 +63,17 @@ struct Updates(AppHandle);
 impl hub_api::update::Installer for Updates {
     fn install(&self, version: &str, progress: &mut dyn FnMut(u64, Option<u64>)) -> Result<(), String> {
         tauri::async_runtime::block_on(async {
-            let update = self.0.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
+            // Pin installation to the exact Reborn release offered by the API, rather than a
+            // moving "latest" link that may change between checking and installing.
+            let endpoint = hub_api::update::manifest_url(version).ok_or("Invalid Reborn update version")?;
+            let endpoint = endpoint.parse::<tauri::Url>().map_err(|e| e.to_string())?;
+            let update = self.0.updater_builder().endpoints(vec![endpoint]).map_err(|e| e.to_string())?
+                .build().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
             let Some(update) = update else { return Err(format!("{version} is not in the release's latest.json")) };
-            hub_core::log_line(&format!("update: latest.json offers {} (the look found {version})", update.version));
+            if update.version != version {
+                return Err(format!("Update manifest offers {}, expected {version}", update.version));
+            }
+            hub_core::log_line(&format!("update: verified manifest version {version}"));
             // (its signature checked against the public key before anything is installed; on
             // Windows the NSIS installer then ends this app and starts the new one)
             update.download_and_install(|chunk, total| progress(chunk as u64, total), || {}).await.map_err(|e| e.to_string())
