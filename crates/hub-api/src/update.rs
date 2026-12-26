@@ -63,6 +63,22 @@ pub fn parse_version(s: &str) -> Option<Vec<u64>> {
     s.split('.').map(|p| p.parse::<u64>().ok()).collect::<Option<Vec<u64>>>().filter(|v| !v.is_empty() && v.len() <= 4)
 }
 
+/// Only our canonical release tags are eligible; upstream tags must never be treated as Reborn.
+fn reborn_tag_version(tag: &str) -> Option<String> {
+    let v = tag.strip_prefix("reborn-v")?;
+    let numbers = parse_version(v)?;
+    if numbers.len() != 3 || v != numbers.iter().map(u64::to_string).collect::<Vec<_>>().join(".") {
+        return None;
+    }
+    Some(v.to_owned())
+}
+
+/// The exact manifest for the selected release, not a mutable "latest" redirect.
+pub fn manifest_url(version: &str) -> Option<String> {
+    reborn_tag_version(&format!("reborn-v{version}"))
+        .map(|v| format!("{REPO_URL}/releases/download/reborn-v{v}/latest.json"))
+}
+
 /// Whether version `a` is newer than `b` (a missing number is 0: `0.2` = `0.2.0`).
 pub fn newer(a: &[u64], b: &[u64]) -> bool {
     let n = a.len().max(b.len());
@@ -117,8 +133,10 @@ pub fn asset_for(assets: &[Value], os: &str, arch: &str) -> Option<Asset> {
     let lower = |a: &Asset| a.name.to_ascii_lowercase();
     let pick = |ends: &str| {
         let fits: Vec<&Asset> = all.iter().filter(|a| lower(a).ends_with(ends)).collect();
-        // (this processor's first, then a universal one, then any)
-        fits.iter().find(|a| arch_names(arch).iter().any(|n| lower(a).contains(n))).or_else(|| fits.iter().find(|a| lower(a).contains("universal"))).or_else(|| fits.first()).map(|a| (*a).clone())
+        // Never install a package built for another processor.
+        fits.iter().find(|a| arch_names(arch).iter().any(|n| lower(a).contains(n)))
+            .or_else(|| fits.iter().find(|a| lower(a).contains("universal")))
+            .map(|a| (*a).clone())
     };
     match os {
         "windows" => pick("-setup.exe"),
@@ -137,15 +155,17 @@ pub fn pick(releases: &Value, current: &str, os: &str, arch: &str) -> Option<Rel
             continue;
         }
         let tag = r.get("tag_name").and_then(Value::as_str).unwrap_or("");
-        let Some(v) = parse_version(tag) else { continue };
+        let Some(version) = reborn_tag_version(tag) else { continue };
+        let Some(v) = parse_version(&version) else { continue };
         if !newer(&v, &now) || best.as_ref().is_some_and(|(b, _)| !newer(&v, b)) {
             continue;
         }
         let assets = r.get("assets").and_then(Value::as_array).cloned().unwrap_or_default();
-        let installable = assets.iter().any(|a| a.get("name").and_then(Value::as_str) == Some("latest.json"));
-        let version = v.iter().map(u64::to_string).collect::<Vec<_>>().join(".");
-        let page = r.get("html_url").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("{REPO_URL}/releases/tag/{tag}"));
-        best = Some((v, Release { version, page, asset: asset_for(&assets, os, arch), installable }));
+        let Some(asset) = asset_for(&assets, os, arch) else { continue };
+        let has = |name: &str| assets.iter().any(|a| a.get("name").and_then(Value::as_str) == Some(name));
+        let installable = has("latest.json") && has(&format!("{}.sig", asset.name));
+        let page = format!("{REPO_URL}/releases/tag/{tag}");
+        best = Some((v, Release { version, page, asset: Some(asset), installable }));
     }
     best.map(|b| b.1)
 }
@@ -296,6 +316,9 @@ fn game_running() -> bool {
 /// A look started on its own thread (the page's command answers at once); `asked`: by the
 /// player.
 fn check(s: &mut State, asked: bool) {
+    if is_test_build(current_version()) || std::env::var_os(NO_UPDATE_ENV).is_some_and(|v| !v.is_empty() && v != "0") {
+        return;
+    }
     if matches!(s.status, Status::Checking | Status::Downloading { .. } | Status::Installing(_) | Status::Restarting(_)) {
         return;
     }
@@ -375,6 +398,9 @@ fn act(what: &str, args: &Value) -> Result<Option<String>, String> {
     let mut s = state();
     match what {
         "install" => {
+            if game_running() {
+                return Ok(None);
+            }
             if let Status::Available(r) = s.status.clone() {
                 s.asked = true;
                 install(&mut s, r);
@@ -569,39 +595,37 @@ mod tests {
     #[test]
     fn the_newest_proper_release_above_this_version_is_offered() {
         let win = [
-            ("Omsi-Hub_0.3.0_x64-setup.exe", 9_000_000),
-            ("Omsi-Hub_0.3.0_x64_en-US.msi", 9_100_000),
+            ("Omsi-Hub-Reborn-1.0.2-windows-x64-setup.exe", 9_000_000),
+            ("Omsi-Hub-Reborn-1.0.2-windows-x64-setup.exe.sig", 200),
             ("latest.json", 900),
-            ("Omsi-Hub_aarch64.app.tar.gz", 12_000_000),
-            ("Omsi-Hub_x64.app.tar.gz", 12_500_000),
-            ("Omsi-Hub_0.3.0_aarch64.dmg", 13_000_000),
+            ("Omsi-Hub-Reborn-1.0.2-linux-x64.AppImage", 12_000_000),
+            ("Omsi-Hub-Reborn-1.0.2-linux-x64.AppImage.sig", 200),
         ];
         let list = json!([
-            release("v0.5.0", true, false, &win),
-            release("v0.4.0", false, true, &win),
-            release("v0.4.1-beta2", false, false, &win),
-            release("v0.3.0", false, false, &win),
-            release("v0.2.5", false, false, &[]),
-            release("v0.0.9", false, false, &win),
+            release("reborn-v1.9.0", true, false, &win),
+            release("reborn-v1.8.0", false, true, &win),
+            release("reborn-v1.7.0-beta2", false, false, &win),
+            release("v9.9.9", false, false, &win),
+            release("reborn-v1.5.0", false, false, &[]),
+            release("reborn-v1.0.2", false, false, &win),
+            release("reborn-v1.0.0", false, true, &win),
         ]);
-        let r = pick(&list, "0.2.0", "windows", "x64").unwrap();
-        assert_eq!(r.version, "0.3.0");
+        let r = pick(&list, "1.0.1", "windows", "x64").unwrap();
+        assert_eq!(r.version, "1.0.2");
         assert!(r.installable);
-        assert_eq!(r.page, format!("{REPO_URL}/releases/tag/v0.3.0"));
-        assert_eq!(r.asset.as_ref().map(|a| (a.name.as_str(), a.size)), Some(("Omsi-Hub_0.3.0_x64-setup.exe", 9_000_000)));
-        assert_eq!(pick(&list, "0.2.0", "macos", "aarch64").unwrap().asset.unwrap().name, "Omsi-Hub_aarch64.app.tar.gz");
-        assert_eq!(pick(&list, "0.2.0", "macos", "x64").unwrap().asset.unwrap().name, "Omsi-Hub_x64.app.tar.gz");
-        // (up to date, or newer than every release: nothing)
-        assert_eq!(pick(&list, "0.3.0", "windows", "x64"), None);
-        assert_eq!(pick(&list, "1.0.0", "windows", "x64"), None);
-        // (a release without `latest.json` is offered, to be downloaded from its page)
-        let r = pick(&list, "0.2.4", "windows", "x64").unwrap();
-        assert_eq!(r.version, "0.3.0");
-        let bare = json!([release("v0.2.5", false, false, &[("Omsi-Hub_0.2.5_x64-setup.exe", 1)])]);
-        assert!(!pick(&bare, "0.2.4", "windows", "x64").unwrap().installable);
-        // (a test build is offered nothing; GitHub's error object is no list)
-        assert_eq!(pick(&list, "0.2.0-beta1", "windows", "x64"), None);
-        assert_eq!(pick(&json!({ "message": "rate limited" }), "0.2.0", "windows", "x64"), None);
+        assert_eq!(r.page, format!("{REPO_URL}/releases/tag/reborn-v1.0.2"));
+        assert_eq!(r.asset.as_ref().map(|a| (a.name.as_str(), a.size)), Some(("Omsi-Hub-Reborn-1.0.2-windows-x64-setup.exe", 9_000_000)));
+        assert!(pick(&list, "1.0.1", "linux", "x64").unwrap().installable);
+        assert_eq!(pick(&list, "1.0.1", "windows", "aarch64"), None);
+        assert_eq!(pick(&list, "1.0.1", "macos", "x64"), None);
+        assert_eq!(pick(&list, "1.0.2", "windows", "x64"), None);
+        let bare = json!([release("reborn-v1.0.2", false, false, &[("Omsi-Hub-Reborn-1.0.2-windows-x64-setup.exe", 1), ("latest.json", 1)])]);
+        assert!(!pick(&bare, "1.0.1", "windows", "x64").unwrap().installable);
+        assert_eq!(pick(&list, "1.0.1-beta1", "windows", "x64"), None);
+        assert_eq!(pick(&json!({ "message": "rate limited" }), "1.0.1", "windows", "x64"), None);
+        assert_eq!(manifest_url("1.0.2"), Some(format!("{REPO_URL}/releases/download/reborn-v1.0.2/latest.json")));
+        assert_eq!(manifest_url("1.0.2-beta1"), None);
+        assert_eq!(manifest_url("../1.0.2"), None);
     }
 
     /// Linux: Tauri's AppImage (`amd64`, `aarch64`), never the `.deb`; and only an AppImage
