@@ -85,59 +85,6 @@ pub fn put(args: &Value) -> Answer {
     Ok(json!({ "ok": true }))
 }
 
-/// Prefer an installed game's distant LOD, without writing its geometry to the depot cache.
-pub fn native_lod(args: &Value) -> Answer {
-    let bus = arg_str(args, "bus");
-    if bus.trim().is_empty() { return Ok(Value::Null); }
-    let root = super::roots()?;
-    let (manifest, _) = super::cache::pack_of(&root, &bus)?;
-    let min = [-manifest.max[0], manifest.min[1], manifest.min[2]];
-    let max = [-manifest.min[0], manifest.max[1], manifest.max[2]];
-    // Each bus section must supply a usable native LOD. Incomplete assets fall back to the baked hull.
-    let mut triangles: Vec<[f32; 6]> = Vec::new();
-    const MAX_TRIANGLES: usize = 8_000;
-    for (i, part) in manifest.parts.iter().enumerate() {
-        let path = if i == 0 { super::pack::player_bus_path(&root, &bus).map_err(|e| e.to_string())? } else { omsi_cfg::resolve_path(&root, &part.bus) };
-        let def = omsi_vehicle::Vehicle::load(&path).map_err(|e| e.to_string())?;
-        let Some(model_rel) = def.model.as_ref() else { return Ok(Value::Null) };
-        let model_path = omsi_cfg::resolve_path(def.dir(), model_rel);
-        let model = omsi_model::Model::load(&model_path).map_err(|e| e.to_string())?;
-        let Some(model_dir) = model_path.parent() else { return Ok(Value::Null) };
-        let mut chosen = None;
-        for lod in (1..model.lods.len()).rev() {
-            let start = model.lods[lod].first_mesh;
-            let end = model.lods.get(lod + 1).map(|l| l.first_mesh).unwrap_or(model.meshes.len());
-            let Some(meshes) = model.meshes.get(start..end) else { continue };
-            let mut verts = Vec::new();
-            let mut missing = false;
-            for md in meshes {
-                if md.is_shadow || md.viewpoint == 2 || md.smooth_skin || md.visible.is_some() { continue; }
-                let candidates = [model_dir.to_path_buf(), def.dir().to_path_buf(), omsi_cfg::resolve_path(def.dir(), "model"), root.clone()];
-                let Some(file) = candidates.iter().map(|dir| omsi_cfg::resolve_path(dir, &md.file)).find(|p| omsi_cfg::vfs::exists(p)) else { missing = true; break };
-                let Ok(mesh) = omsi_o3d::load_mesh(&file) else { missing = true; break };
-                if mesh.materials.is_empty() { continue; }
-                if verts.len() / 3 + mesh.triangles.len() + triangles.len() / 3 > MAX_TRIANGLES { missing = true; break; }
-                let sign = if part.turned { -1.0 } else { 1.0 };
-                for tri in &mesh.triangles {
-                    let Some(a) = mesh.vertices.get(tri.indices[0] as usize) else { continue };
-                    let Some(b) = mesh.vertices.get(tri.indices[1] as usize) else { continue };
-                    let Some(c) = mesh.vertices.get(tri.indices[2] as usize) else { continue };
-                    for v in [a, b, c] {
-                        let p = v.position;
-                        let n = v.normal;
-                        verts.push([-p.x * sign - part.offset[0], p.y + part.offset[1], p.z * sign + part.offset[2], -n.x * sign, n.y, n.z * sign]);
-                    }
-                }
-            }
-            if !missing && verts.len() >= 36 && verts.iter().flatten().all(|v| v.is_finite()) { chosen = Some(verts); break; }
-        }
-        let Some(verts) = chosen else { return Ok(Value::Null) };
-        triangles.extend(verts);
-    }
-    if triangles.is_empty() { return Ok(Value::Null); }
-    Ok(json!({ "min": min, "max": max, "triangles": triangles }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

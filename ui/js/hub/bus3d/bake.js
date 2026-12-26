@@ -240,36 +240,6 @@ export function packModel(m) {
   return { style: BAKE_STYLE, length: m.length, width: m.width, height: m.height, verts: Array.from(m.verts, (x) => Math.round(x * 10000) / 10000) };
 }
 
-/** Use the native LOD's triangles with the existing livery atlas. No native mesh is persisted. */
-export function nativeDepotModel(data) {
-  if (!data?.triangles?.length || data.triangles.length % 3) return null;
-  const box = { min: data.min, max: data.max };
-  if (!box.min?.every(Number.isFinite) || !box.max?.every(Number.isFinite)) return null;
-  const views = Object.fromEntries(bakeViews(box).map(v => [v.name,v]));
-  const mn = [Infinity,Infinity,Infinity], mx = [-Infinity,-Infinity,-Infinity];
-  for (const p of data.triangles) for(let j=0;j<3;j++){mn[j]=Math.min(mn[j],p[j]);mx[j]=Math.max(mx[j],p[j]);}
-  const sizes = mx.map((x,j)=>x-mn[j]);
-  const full = box.max.map((x,j)=>x-box.min[j]);
-  // Far LODs sometimes contain only lights, seats or destination displays. Reject those.
-  if (!sizes.every((x,j)=>Number.isFinite(x) && full[j]>0 && x>=full[j]*0.55 && x<=full[j]*1.3)) return null;
-  const cx=(mn[0]+mx[0])/2, cz=(mn[2]+mx[2])/2, out=[];
-  for(let i=0;i<data.triangles.length;i+=3){
-    const tri=data.triangles.slice(i,i+3);
-    const n=[0,1,2].map(j=>tri.reduce((sum,p)=>sum+p[j+3],0)/3);
-    const len=Math.hypot(...n);
-    if(!Number.isFinite(len) || len<0.01) continue;
-    const ax=Math.abs(n[0]), ay=Math.abs(n[1]), az=Math.abs(n[2]);
-    const v=n[1]>0 && ay>=ax && ay>=az ? views.roof : az>ax ? (n[2]>=0?views.front:views.rear) : (n[0]>=0?views.left:views.right);
-    for(const p of tri){
-      const [px,py]=pixel(v,p);
-      const u=(v.rect.x+Math.min(v.rect.w-0.5,Math.max(0.5,px)))/ATLAS;
-      const t=(v.rect.y+Math.min(v.rect.h-0.5,Math.max(0.5,py)))/ATLAS;
-      out.push(p[0]-cx,p[1]-mn[1],p[2]-cz,p[3],p[4],p[5],u,t);
-    }
-  }
-  return out.length ? {length:sizes[2],width:sizes[0],height:sizes[1],verts:new Float32Array(out),native:true} : null;
-}
-
 /** A kept model back (null when it is of another style or none). */
 export function unpackModel(o) {
   if (!o || o.style !== BAKE_STYLE || !Array.isArray(o.verts) || o.verts.length % 8) return null;

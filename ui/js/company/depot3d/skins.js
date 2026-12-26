@@ -1,24 +1,22 @@
-// Native installed exteriors first, the original atlas-and-hull depot as a fallback.
+// Original atlas-and-hull depot models, loaded in a bounded queue.
 // A single queue avoids opening dozens of models (or bake contexts) simultaneously.
 import { S } from '../../store.js';
-import { nativeSkin, clearNativeTextureCache } from './native.js';
 import { classicSkin } from './classic.js';
-import { preferredSkin } from './fallback.js';
 
 const skins=new Map(), queue=[];
-let loading=0,currentMode='native',generation=0;
+let loading=0,currentMode='classic',generation=0;
 const LIMIT=1;
 export const skinKey=(file,paint)=>`${file}|${paint||''}`;
 export function skinState(file,paint){return skins.get(skinKey(file,paint));}
 
-// Do not keep native geometry or start old pending jobs after a context failure.
+// Do not retain GPU images or start old pending jobs after a context failure.
 export function selectSkinMode(mode){
   if(mode===currentMode)return;
   currentMode=mode;generation++;
   for(const s of skins.values()){s.listeners.clear();s.image?.close?.();}
-  skins.clear();queue.length=0;clearNativeTextureCache();
+  skins.clear();queue.length=0;
 }
-export function skin(file,paint,ready,mode='native'){
+export function skin(file,paint,ready,mode='classic'){
   if(!file||mode==='plain')return null;
   selectSkinMode(mode);
   const key=skinKey(file,paint);
@@ -41,7 +39,7 @@ async function load({file,paint,s,mode,generation:epoch}){
   try{
     if(S.boot?.selftest&&S.boot.selftest!=='full')throw new Error('not loaded in quick self-check');
     const alive=()=>{if(epoch!==generation)throw new Error('depot mode changed');};
-    const result=await preferredSkin(mode,async()=>{alive();const m=await nativeSkin(file,paint);alive();return m;},async()=>{alive();return classicSkin(file,paint);});
+    alive();const result={...await classicSkin(file,paint),kind:'classic'};
     if(epoch!==generation){result?.image?.close?.();return;}
     if(!result)throw new Error('no model');
     Object.assign(s,{state:'ready',...result});

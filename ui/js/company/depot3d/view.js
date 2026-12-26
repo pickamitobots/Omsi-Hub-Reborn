@@ -21,7 +21,6 @@ import { buildScene, AREAS, ghostMesh, ghostHeight, gridMesh } from './scene.js'
 import { rectOf, apronsOf, whyNot } from './yard.js';
 import { busMesh, instances, pickBus, skinned } from './bus.js';
 import { skin, skinKey, skinState, selectSkinMode } from './skins.js';
-import { MODES, nextDepotMode } from './fallback.js';
 import { personMesh, people, rolesOf, rounds } from './people.js';
 import { DepotRenderer, VIEW, ZOOM } from './renderer.js';
 import { palette, rgb01 } from './palette.js';
@@ -63,18 +62,16 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
   const [under, setUnder] = useState(null);
   const [quality, setQuality] = useState(chosenQuality);
   const [config, setConfig] = useState(() => {
-    const remembered=ui('depot').graphicsMode;
-    const mode=retryLow?'classic':MODES.includes(remembered)?remembered:'native';
+    const mode='classic';
     const q=chosenQuality(),l=levelOf(q);
     // Classic/plain recovery uses the small framebuffer; the user may raise quality later.
-    return {mode,level:mode!=='native'||retryLow?'low':q==='auto'&&p.parked?.length>50&&l==='high'?'medium':l};
+    return {mode,level:retryLow?'low':q==='auto'&&p.parked?.length>50&&l==='high'?'medium':l};
   });
   const {mode,level}=config;
   const rendererKey=mode+':'+level;
   const setLevel=l=>setConfig(c=>({...c,level:l}));
   const chooseMode=(m)=>{
     selectSkinMode(m);
-    setUi('depot',{graphicsMode:m,retryLow:false});
     setConfig({mode:m,level:'low'});
   };
   const [menu, setMenu] = useState(false);
@@ -111,14 +108,14 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
       recovering=true;
       if(r.current)r.current.ok=false;
       console.warn('Depot 3D:',mode,reason);
-      const next=nextDepotMode(mode);
-      if(next){chooseMode(next);return;}
+      if(mode==='classic'){chooseMode('plain');return;}
+      if(level!=='low'){setLevel('low');return;}
       onFail?.(reason);
     };
     const slow = () => {
       if(!auto.current||recovering)return;
       if(level!=='low')setLevel(stepDown(level));
-      else if(mode==='native')failed('Native models too slow');
+
     };
     let view;
     try { view = new DepotRenderer(el, LEVELS[level], { onFrame: (vp, cw, ch) => placeTags(vp, cw, ch), onSlow: slow, onLost: reason => failed(reason || 'WebGL context lost') }); }
@@ -548,19 +545,18 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
   };
   const tip = under && s?.buses.find((b) => b.id === under);
   const modelState = tip && skinState(tip.file,tip.paint);
-  const nativeCount=mode==='plain'?0:shown.current.filter(b=>skinState(b.file,b.paint)?.kind==='native').length;
   const classicCount=mode==='plain'?0:shown.current.filter(b=>skinState(b.file,b.paint)?.kind==='classic').length;
   const failedCount=shown.current.filter(b=>skinState(b.file,b.paint)?.state==='failed').length;
-  const modeName={native:'Original models',classic:'Classic models',plain:'Simple models'}[mode];
+  const modeName=mode==='plain'?'Simple models':'Classic models';
   const card = sel && s?.picks.find((o) => o.id === sel);
   const hint = moving ? tr("Click a parking space or another bus to swap places") : placing ? tr('Click to put it down, R to turn it, Esc to stop') : flat ? tr('Drag to move, scroll to zoom') : tr('Drag to turn, right-drag to move, scroll to zoom');
-  return html`<div class="cm-plan cm-plan3d" data-buses=${s ? s.buses.length : 0} data-people=${crowd.current} data-mode=${mode} data-native=${nativeCount} data-classic=${classicCount} data-fallback=${failedCount} style=${`width:${w}px;height:${h}px`}>
+  return html`<div class="cm-plan cm-plan3d" data-buses=${s ? s.buses.length : 0} data-people=${crowd.current} data-mode=${mode} data-classic=${classicCount} data-fallback=${failedCount} style=${`width:${w}px;height:${h}px`}>
     <canvas key=${rendererKey} ref=${canvas} class=${under || moving ? 'on-bus' : ''} style=${`width:${w}px;height:${h}px`} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerLeave=${() => {
       pointer.current = null;
       if (!drag.current && under !== null) setUnder(null);
     }} onContextMenu=${(e) => e.preventDefault()}></canvas>
     <div class="dp-tags" ref=${tags}>${s?.labels.map(tagFor)}</div>
-    ${tip && !placing && html`<div class="dp-tip">${tip.tip}<div style="font-size:11px;opacity:.85">${mode==='plain'?tr('Simple models'):modelState?.state==='ready'?(modelState.kind==='classic'?tr('Classic models'):tr('Installed exterior')):modelState?.state==='failed'?tr('Simple models'):tr(mode==='classic'?'Loading classic model':'Loading installed model')}</div></div>`}
+    ${tip && !placing && html`<div class="dp-tip">${tip.tip}<div style="font-size:11px;opacity:.85">${mode==='plain'?tr('Simple models'):modelState?.state==='ready'?tr('Classic models'):modelState?.state==='failed'?tr('Simple models'):tr('Loading classic model')}</div></div>`}
     ${placing && html`<div class="dp-place">
       <span class=${'dp-why' + (ghost?.why ? ' no' : '')}>${ghost?.why ? tr(WHY[ghost.why]) : placing.move ? tr('Move it where it fits: it costs nothing.') : tr('Put it down where it fits, its lane kept free.')}</span>
       <${Btn} kind="ghost" icon="refresh" label=${tr('Turn')} onClick=${() => setRot((k) => (k + 1) % 4)} />
@@ -587,8 +583,6 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
       <${IconBtn} icon="tune" size=${17} title=${tr('Graphics')} onClick=${() => setMenu(!menu)} />
     </div>
     ${menu && html`<div class="dp-menu" role="menu">
-      <div class="co-caps">${tr('Vehicle models')}</div>
-      ${MODES.map(m=>html`<button type="button" role="menuitemradio" aria-checked=${mode===m} class=${mode===m?'on':''} onClick=${()=>{chooseMode(m);setMenu(false);}}><span>${tr({native:'Original models',classic:'Classic models',plain:'Simple models'}[m])}</span>${mode===m&&html`<${Icon} name="check" size=${16} />`}</button>`)}
       <div class="co-caps">${tr('Graphics')}</div>
       ${QUALITY.map(([q, label, under]) => html`<button type="button" role="menuitemradio" aria-checked=${q === quality} class=${q === quality ? 'on' : ''} onClick=${() => {
         chooseQuality(q);
@@ -597,6 +591,6 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
         setMenu(false);
       }}><span>${tr(label)}<small>${q === 'auto' ? tr(NAMES[level]) : tr(under)}</small></span>${q === quality && html`<${Icon} name="check" size=${16} />`}</button>`)}
     </div>`}
-    ${!placing && html`<div class="dp-hint">${hint} · ${tr(modeName)} ${mode==='native'?`${nativeCount}/${shown.current.length}${classicCount?` · ${tr('Classic models')} ${classicCount}`:''}`:mode==='classic'?`${classicCount}/${shown.current.length}`:''}${failedCount?` · ${tr('Simple models')} ${failedCount}`:''}</div>`}
+    ${!placing && html`<div class="dp-hint">${hint} · ${tr(modeName)} ${mode==='classic'?`${classicCount}/${shown.current.length}`:''}${failedCount?` · ${tr('Simple models')} ${failedCount}`:''}</div>`}
   </div>`;
 }

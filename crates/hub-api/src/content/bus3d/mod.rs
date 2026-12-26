@@ -153,7 +153,7 @@ pub fn call(cmd: &str, args: &Value) -> Option<Answer> {
         "b3d_photo_has" => photo::has(args),
         "b3d_depot_put" => depot::put(args),
         "b3d_depot_has" => depot::has(args),
-        "b3d_depot_lod" => depot::native_lod(args),
+
         _ => return None,
     })
 }

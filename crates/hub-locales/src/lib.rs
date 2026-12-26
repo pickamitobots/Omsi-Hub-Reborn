@@ -271,7 +271,10 @@ mod tests {
         assert!(super::languages().iter().any(|l| l == "pt-PT"));
         assert_eq!(tr.get("Bus").map(String::as_str), Some("Autocarro"));
         assert_eq!(tr.get("Depot").map(String::as_str), Some("Recolha"));
-        assert!(tr.len() >= 250);
+        assert!(tr.len() >= 3000, "PT-PT translation coverage regressed: {}", tr.len());
+        for key in ["Upkeep", "Offices", "Washing bay", "Waiting for a free bay", "spaces in use", "room for %{n}", "Repair", "Overhaul", "Classic models", "Loading classic model", "Choose a bus", "Start time", "Wednesday"] {
+            assert!(tr.get(key).is_some_and(|v| v != key), "Missing PT-PT UI text: {key}");
+        }
         fn holes(s: &str) -> Vec<&str> {
             let mut h: Vec<_> = s.match_indices("%{").filter_map(|(i, _)| s[i..].find('}').map(|e| &s[i..i+e+1])).collect();
             h.sort(); h
