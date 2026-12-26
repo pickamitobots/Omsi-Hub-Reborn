@@ -1,6 +1,6 @@
 # Omsi-Hub-Reborn 1.0.0 — expanded public preview
 
-Reborn continues Omsi-Hub 1.2.2, preserving the original project's authorship and notices, with a new identity and an offline-first design. This update expands the first public release to Windows x64, Linux x64 and macOS Apple Silicon.
+Reborn continues Omsi-Hub 1.2.2, preserving the original project's authorship and notices, with a new identity and an offline-first design. This update expands the first public release to Windows x64 and Linux x64.
 
 ## Added
 - Reborn branding, new logos (light/dark), animated loading/startup logo and separate application identity.
@@ -24,7 +24,6 @@ Reborn continues Omsi-Hub 1.2.2, preserving the original project's authorship an
 | Platform | Package |
 | --- | --- |
 | Windows 10/11 x64 | `Omsi-Hub-Reborn-1.0.0-windows-x64-setup.exe` (installer), or the portable ZIP / standalone EXE |
-| macOS Apple Silicon (arm64) | `Omsi-Hub-Reborn-1.0.0-macos-arm64.dmg` |
 | Linux x64 | `Omsi-Hub-Reborn-1.0.0-linux-x64.AppImage`, `.deb` or `.rpm` |
 
 The Windows portable ZIP includes the launcher and notices. The packages contain the launcher and its integrated plugin; they do **not** redistribute OMSI 2, its DLC/maps/buses or an unverified independent openOMSI runtime. Keep your original OMSI 2 and an installed openOMSI; 0.3.62 or newer is recommended for the experimental company traffic plugin. The required vehicle models and repaints must be installed locally. On first start, select both game directories. Back up your company saves before importing.
@@ -33,7 +32,7 @@ The Windows portable ZIP includes the launcher and notices. The packages contain
 - Company traffic is experimental; results vary by map, schedule and bus add-on. Restart a drive after changing assignments. Native gameplay on every platform is not yet validated.
 - PT-PT is expanded but not complete; remaining untranslated strings fall back to English.
 - Cloud saves, original account services and leaderboards are disabled; a new online backend is not part of this release.
-- The standalone runtime is not validated. Downloads and updates are manual; the Windows executable is not digitally signed and the Mac app is ad-hoc signed, not notarised. Intel Macs are not included.
+- The standalone runtime is not validated. Downloads and updates are manual; the Windows executable is not digitally signed. macOS packages are not included.
 - This remains a public **pre-release**, not a fully validated stable version.
 
 Release checksums are provided in SHA256SUMS.txt; BUILD-COMMIT.txt identifies the source commit. Report reproducible problems in [Issues](https://github.com/pickamitobots/Omsi-Hub-Reborn/issues).
@@ -45,6 +44,6 @@ Release checksums are provided in SHA256SUMS.txt; BUILD-COMMIT.txt identifies th
 - Número de frota editável antes da compra, opção de sucata, expansão da recolha e movimentação dos veículos.
 - Regresso aos modelos 3D clássicos, correção do ponteiro do rato e melhor gestão dos recursos gráficos.
 - Tradução PT-PT alargada a 3 076 entradas (ainda não integral).
-- Instaladores Windows, Linux e macOS Apple Silicon. É necessário o OMSI 2 original e o openOMSI instalado; o motor independente e os serviços de conta/nuvem não estão incluídos.
+- Instaladores Windows e Linux. É necessário o OMSI 2 original e o openOMSI instalado; o motor independente e os serviços de conta/nuvem não estão incluídos.
 
 Preserved original copyright, licence and third-party notices. Thank you to Luc for the original project and for permitting the continuation.
