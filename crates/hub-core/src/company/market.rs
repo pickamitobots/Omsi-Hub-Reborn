@@ -257,6 +257,7 @@ pub(crate) fn add_registered_numbered(c: &mut Company, bus: &MarketBus, reg: Reg
         age_from: reg.from,
         built_auto: None,
         number_auto: chosen.map(|_| automatic),
+        fire_damage: None,
     });
     id
 }
@@ -527,6 +528,7 @@ pub fn book_part_month(c: &mut Company, v: &Vehicle, last: &str) {
 /// lease and insurance up to today are paid with it (`part_month`).
 pub fn sell(c: &mut Company, id: u32) -> Result<Cents, &'static str> {
     let Some(v) = c.vehicle(id).cloned() else { return Err("This bus is not in the fleet.") };
+    if v.fire_damage.is_some() { return Err("A burnt bus can only be kept for parts or scrapped."); }
     let amount = sale_offer(c, &v);
     let today = c.date.clone();
     let owed = -part_month(c, &v, &today).iter().map(|p| p.1).sum::<Cents>();
@@ -569,6 +571,7 @@ pub fn scrap(c: &mut Company, id: u32) -> Result<(), &'static str> {
 pub fn service(c: &mut Company, id: u32) -> Result<(), &'static str> {
     let tomorrow = dates::add(&c.date, 1);
     let Some(v) = c.vehicle(id) else { return Err("This bus is not in the fleet.") };
+    if v.fire_damage.is_some() { return Err("A burnt bus cannot return to service."); }
     if v.in_workshop(&tomorrow) {
         return Err("It is in the workshop already.");
     }

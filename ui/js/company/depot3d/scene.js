@@ -14,10 +14,48 @@
 // lights it up.
 
 import { Mesh } from './mesh.js';
-import { MAT } from './palette.js';
+import { MAT, palette } from './palette.js';
 import { buildTown, seeded, tree } from './city.js';
 
 export const AREAS = { parking: 1, workshop: 2, wash: 3, fuel: 4, charging: 5, offices: 6, land: 7 };
+
+/** Additional architectural details, all within the original functional footprint. */
+export function buildingStyle(mm,r,h,style,pal,A,area) {
+  if(!style || style==='standard')return;
+  const {x0,x1,z0,z1}=r, w=x1-x0, d=z1-z0;
+  // Keep the inspection bay visible, and the washing machines/tanks clear.
+  const start=area==='workshop'?z0+1:area==='wash'?z0+d*.48:z0+1;
+  const end=area==='workshop'?z0+d*.32:z1-1;
+  if(style==='traditional') {
+    mm.gable(x0+.12,start,x1-.12,end,h,h+Math.min(2.6,w*.2),pal.roof,A);
+    mm.box(x0+.1,h-.45,start,x1-.1,h-.18,start+.23,pal.trim,{area:A});
+  } else if(style==='modern') {
+    mm.box(x0+.1,h+.02,start,x1-.1,h+.35,end,pal.trim,{area:A});
+    mm.box(x0+.4,h+.35,end-1.6,x1-.4,h+1.15,end-.2,pal.glass,{area:A,glow:.35,top:pal.garage});
+    for(let x=x0+1;x<x1-1;x+=Math.max(1.3,w/7))mm.box(x,h+.35,end-.21,x+.07,h+1.15,end-.15,pal.metal,{area:A});
+  } else if(style==='industrial') {
+    for(let z=start;z<end-2;z+=Math.max(4,d/4)){
+      mm.box(x0+w*.17,h,z,x1-w*.17,h+.9,Math.min(z+2,end),pal.wall,{area:A,top:pal.roof});
+      mm.box(x0+w*.2,h+.2,z-.04,x1-w*.2,h+.7,z+.04,pal.glass,{area:A,glow:.4});
+    }
+    mm.box(x0+.12,h-.7,z1-.13,x1-.12,h-.22,z1-.02,pal.trim,{area:A});
+  }
+}
+
+function parkingGeometry(mm,r,zone,pal,per,area=AREAS.parking,height=.05) {
+  const width=r.x1-r.x0,depth=r.z1-r.z0;
+  const angle=zone?.diagonal?Math.PI/6:0, margin=zone?.diagonal?5.5:0;
+  const sw=(width-2*margin)/per,center=s=>r.x0+margin+(s+.5)*sw;
+  const col=zone?.parts?[.72,.52,.24]:pal.paint;
+  if(zone?.surface==='concrete'||zone?.surface==='gravel'||zone?.parts)
+    mm.flat(r.x0,r.z0,r.x1,r.z1,height-.015,Object.assign(zone.surface==='concrete'?[.31,.32,.33]:zone.surface==='gravel'?[.26,.23,.18]:[.19,.18,.16],{mat:zone.surface==='concrete'?MAT.concrete:zone.surface==='gravel'?MAT.gravel:MAT.asphalt}),area);
+  for(let s=0;s<=per;s++) {
+    const x=r.x0+margin+s*sw,z0=r.z0+(zone?.diagonal?1:0),z1=r.z0+depth-(zone?.diagonal?1:0);
+    const dx=(z1-z0)/2*Math.tan(angle);
+    mm.quad([x-dx-.07,height,z0],[x+dx-.07,height,z1],[x+dx+.07,height,z1],[x-dx+.07,height,z0],[0,1,0],col,area);
+  }
+  return {angle,sw,center};
+}
 
 /** A bus's length in metres by its size (`BusSize`). */
 const LENGTH = { midi: 10.5, solo: 12, articulated: 18, double: 11.5 };
@@ -37,6 +75,7 @@ export function frame(rot, x0, z0, lw, ld) {
  * look's palette (`palette.js`), `level` how finely it is drawn (`quality.js`: without trees at
  * the lowest, the town smaller). */
 export function buildScene(p, pal, level = { trees: true, town: 2 }) {
+  const basePal=pal;
   const L = p.layout;
   const cell = L.cell;
   const m = new Mesh();
@@ -46,6 +85,7 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
   const buses = [];
   const labels = [];
   const picks = [];
+  const walkObstacles=[];
   const W = L.cols * cell;
   const D = L.rows * cell;
   const MW = L.max_cols * cell;
@@ -86,6 +126,7 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
   fence(0, D, gate.x0, D);
   fence(gate.x1, D, W, D);
   m.box(gate.x1 + 1, 0, D - 4.5, gate.x1 + 4.5, 2.8, D - 1, pal.wall, { top: pal.roof });
+  walkObstacles.push({x0:gate.x1+1,x1:gate.x1+4.5,z0:D-4.5,z1:D-1});
   m.box(gate.x1 + 1.02, 1.1, D - 1.04, gate.x1 + 4.48, 2.1, D - 0.98, pal.glass, { glow: 0.9 });
   m.box(gate.x0 - 0.5, 0.9, D - 0.15, gate.x1 - 0.5, 1.05, D + 0.15, pal.barrier);
 
@@ -99,12 +140,22 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
     const ld = s.h * cell;
     const f = frame(o.rot, o.x * cell, o.y * cell, lw, ld);
     const lm = new Mesh();
+    // Collect only solid geometry intersecting a pedestrian, not paint/roof slabs.
+    const obstacle=(x0,y0,z0,x1,y1,z1)=>{
+      if(y0>=1.9||y1<=.18||x1<=x0||z1<=z0)return;
+      const a=f.pt([x0,0,z0]),b=f.pt([x1,0,z1]);
+      walkObstacles.push({x0:Math.min(a[0],b[0]),x1:Math.max(a[0],b[0]),z0:Math.min(a[2],b[2]),z1:Math.max(a[2],b[2])});
+    };
+    const box=lm.box.bind(lm),prism=lm.prism.bind(lm);
+    lm.box=(x0,y0,z0,x1,y1,z1,...rest)=>{obstacle(x0,y0,z0,x1,y1,z1);return box(x0,y0,z0,x1,y1,z1,...rest);};
+    lm.prism=(cx,cz,r0,r1,y0,y1,...rest)=>{const r=Math.max(r0,r1);obstacle(cx-r,y0,cz-r,cx+r,y1,cz+r);return prism(cx,cz,r0,r1,y0,y1,...rest);};
+    if(o.building)obstacle(0,0,0,lw,2,ld);
     draw(lm, { x0: 0, x1: lw, z0: 0, z1: ld }, f);
     m.append(lm, f);
-    picks.push({ id: o.id, area: o.area, title: o.title, what: o.what, works: o.works, building: o.building, rot: o.rot, x0: o.x * cell, z0: o.y * cell, x1: (o.x + o.w) * cell, z1: (o.y + o.h) * cell });
+    picks.push({ id: o.id, area: o.area, title: o.zone?.name||o.design?.name||o.title, what: o.what, works: o.works, building: o.building, rot: o.rot, x0: o.x * cell, z0: o.y * cell, x1: (o.x + o.w) * cell, z1: (o.y + o.h) * cell, zone:o.zone, design:o.design });
     return f;
   };
-  const tag = (key, f, lx, y, lz, o) => labels.push({ key, head: o.title, pos: f.pt([lx, y, lz]), built: !o.building, works: o.works });
+  const tag = (key, f, lx, y, lz, o) => labels.push({ key, head: o.design?.name||o.title, custom: !!o.custom||!!o.design?.name, pos: f.pt([lx, y, lz]), built: !o.building, works: o.works });
   // building work: an amber outline, a site fence and a crane's mast
   const works = (mm, r, area, h = 4) => {
     mm.dashed(r.x0, r.z0, r.x1, r.z1, pal.warn, area, { w: 0.4 });
@@ -123,6 +174,7 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
     const floors = Math.max(1, p.offices.floors || 1);
     const h = 1 + floors * 3.6;
     const f = put(o, (mm, r) => {
+      const pal=o.design?palette(o.design.look):basePal;
       const A = AREAS.offices;
       mm.box(r.x0, 0, r.z0 + 4, r.x1, h, r.z1, pal.wall, { area: A, top: pal.roof });
       for (let k = 0; k < floors; k++) {
@@ -148,6 +200,7 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
       }
       if (up.has('solar')) for (let z = r.z0 + 11; z < r.z1 - 8; z += 2.2) for (let x = r.x0 + 1.5; x < r.x1 - 9; x += 3.4) mm.box(x, h + 0.3, z, x + 3, h + 0.45, z + 1.7, pal.solar, { area: A });
       if (o.works) works(mm, r, A, h);
+      buildingStyle(mm,r,h,o.design?.style,pal,A,o.area);
     });
     tag('offices', f, 10, h + 3, 14, o);
   }
@@ -158,6 +211,7 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
   const bays = of('workshop');
   bays.forEach((o, k) => {
     const f = put(o, (mm, r, fr) => {
+      const pal=o.design?palette(o.design.look):basePal;
       const t = 0.5;
       const A = AREAS.workshop;
       mm.box(r.x0, 0, r.z0, r.x1, H, r.z0 + t, pal.wall, { area: A });
@@ -193,10 +247,11 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
       }
       if (up.has('tyre_store') && k === 0)
         for (let z = r.z0 + 7; z < r.z1 - 6; z += 1.1) for (let y = 0.45; y < 2.6; y += 0.62) mm.prism(r.x0 + 1.05, z, 0.45, 0.45, y - 0.3, y, pal.tyre, { n: 8, area: A });
+      buildingStyle(mm,r,H+.5,o.design?.style,pal,A,o.area);
     });
     const bus = p.in_ws[k];
     if (bus) buses.push(place(bus, f, 4, 15, 'workshop'));
-    if (k === 0) tag('workshop', f, 4, H + 3.5, 14, o);
+    if (k === 0 || o.design?.name) tag('workshop', f, 4, H + 3.5, 14, o);
   });
   if (bays.length) {
     const s = shape('workshop');
@@ -210,6 +265,7 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
   // floor, the recycled water's tanks on its roof
   of('wash').forEach((o, k) => {
     const f = put(o, (mm, r) => {
+      const pal=o.design?palette(o.design.look):basePal;
       const cx = (r.x0 + r.x1) / 2;
       const A = AREAS.wash;
       mm.flat(r.x0 + 1, r.z0, r.x1 - 1, r.z1, 0.04, pal.washLane, A);
@@ -232,13 +288,15 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
       if (up.has('underbody')) for (let z = r.z0 + 3; z < r.z1 - 3; z += 5) mm.flat(cx - 1.6, z, cx + 1.6, z + 0.5, 0.06, pal.brush, A, 0.5);
       if (up.has('recycling')) for (const z of [r.z0 + 4, r.z0 + 8]) mm.prism(cx, z, 1.3, 1.3, 6.1, 8.4, pal.tank, { n: 12, area: A });
       if (o.works) works(mm, r, A, 6);
+      buildingStyle(mm,r,6.1,o.design?.style,pal,A,o.area);
     });
-    if (k === 0) tag('wash', f, 6, 9, 14, o);
+    if (k === 0 || o.design?.name) tag('wash', f, 6, 9, 14, o);
   });
 
   // the diesel station: a canopy on four columns over its pumps, a band in the accent
   for (const o of of('fuel')) {
     const f = put(o, (mm, r) => {
+      const pal=o.design?palette(o.design.look):basePal;
       const A = AREAS.fuel;
       const inset = 2;
       for (const [x, z] of [
@@ -249,6 +307,7 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
       ])
         mm.box(x - 0.3, 0, z - 0.3, x + 0.3, 5.6, z + 0.3, pal.metal, { area: A });
       mm.box(r.x0, 5.6, r.z0, r.x1, 6.5, r.z1, pal.roof, { area: A, top: pal.tank });
+      buildingStyle(mm,r,6.5,o.design?.style,pal,A,o.area);
       mm.box(r.x0 - 0.05, 5.7, r.z1 - 0.05, r.x1 + 0.05, 6.4, r.z1 + 0.05, pal.trim, { area: A, glow: 0.6 });
       mm.box(r.x0 + 0.5, 5.5, r.z0 + 0.5, r.x1 - 0.5, 5.6, r.z1 - 0.5, pal.lamp, { glow: 1 });
       // its pumps, on islands of three a row (a second row from the fourth); AdBlue beside each
@@ -284,9 +343,14 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
   const parkingSlots = [];
   of('parking').forEach((o, k) => {
     const first = n;
+    const zone = o.zone || {};
+    const angle = zone.diagonal ? Math.PI / 6 : 0;
+    const width = ps.w * cell, depth = ps.h * cell;
+    const margin = zone.diagonal ? 5.5 : 0;
+    const sw = (width - 2 * margin) / per;
+    const center = s => margin + (s + .5) * sw;
     const f = put(o, (mm, r, fr) => {
-      const sw = (r.x1 - r.x0) / per;
-      for (let s = 0; s <= per; s++) mm.flat(r.x0 + s * sw - 0.07, r.z0, r.x0 + s * sw + 0.07, r.z1, 0.05, pal.paint, AREAS.parking);
+      parkingGeometry(mm,r,zone,pal,per);
       mm.flat(r.x0, r.z0 - 0.07, r.x1, r.z0 + 0.07, 0.05, pal.paint, AREAS.parking);
       // over the spaces: a hall of concrete, else carports on their posts; the lights' masts
       if (up.has('hall')) {
@@ -316,15 +380,15 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
         mm.box(cx - 0.22, 1.25, r.z0 + 0.7, cx + 0.22, 1.55, r.z0 + 0.74, pal.ok, { area: AREAS.charging, glow: 1 });
       }
     });
-    const sw = (ps.w * cell) / per;
     for (let s = 0; s < per; s++) {
       const bus = p.parked[n];
-      const corners = [f.pt([s*sw,0,0]),f.pt([(s+1)*sw,0,ps.h*cell])];
-      parkingSlots.push({module:o.id,slot:s,vehicle:bus?.id,x0:Math.min(corners[0][0],corners[1][0]),x1:Math.max(corners[0][0],corners[1][0]),z0:Math.min(corners[0][2],corners[1][2]),z1:Math.max(corners[0][2],corners[1][2])});
-      if (bus) buses.push(place(bus, f, (s + 0.5) * sw, (ps.h * cell) / 2 + 0.5, 'parked'));
+      const origin = f.pt([center(s),0,depth/2]);
+      parkingSlots.push({module:o.id,slot:s,vehicle:bus?.id, parts:!!zone.parts,
+        x:origin[0],z:origin[2],heading:f.heading(angle),halfWidth:sw*Math.cos(angle)/2,halfDepth:depth/2});
+      if (bus) buses.push(place(bus, f, center(s), depth / 2, 'parked', angle));
       n++;
     }
-    if (k === 0) tag('parking', f, (ps.w * cell) / 2, 7, 10, o);
+    if (k === 0 || zone.name || zone.parts) tag('parking', f, width / 2, 7, 10, {...o,title:zone.name || o.title,custom:!!zone.name});
   });
   // the buses the yard has no space for: along the street, a warning ring round each
   const streetFrame = frame(0, 0, 0, 0, 0);
@@ -340,7 +404,7 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
     }
   }
 
-  return { mesh: m, decals: marks, buses, labels, picks, parkingSlots, bounds: { x0: bx0, x1: bx1, z0: bz0, z1: bz1 }, world, yard: { w: W, d: D } };
+  return { mesh: m, decals: marks, buses, labels, picks, parkingSlots, walkObstacles, gate, bounds: { x0: bx0, x1: bx1, z0: bz0, z1: bz1 }, world, yard: { w: W, d: D } };
 }
 
 /** A mark on the ground in a module's own frame (appended turned with it: `Mesh.decal`). */
@@ -355,7 +419,7 @@ function mark(x, z, w, l, turn, mat, s) {
 function place(bus, f, lx, lz, at, heading = 0) {
   const [x, , z] = f.pt([lx, 0, lz]);
   const len = LENGTH[bus.size] || LENGTH.solo;
-  return { id: bus.id, number: bus.number, tip: bus.tip, file: bus.file || '', paint: bus.paint || '', out: !!bus.out, x, z, heading: f.heading(heading), len, height: bus.size === 'double' ? 4.3 : 3.1, articulated: bus.size === 'articulated', at };
+  return { id: bus.id, number: bus.number, tip: bus.tip, file: bus.file || '', paint: bus.paint || '', fire: bus.fire || 0, out: !!bus.out, x, z, heading: f.heading(heading), len, height: bus.size === 'double' ? 4.3 : 3.1, articulated: bus.size === 'articulated', at };
 }
 
 /** The module of the yard under a point of the ground (metres), if any. */
@@ -368,7 +432,7 @@ export const ghostHeight = (area) => ({ parking: 0.6, workshop: 8.5, wash: 6, fu
 
 /** The ghost of a module being put down: a block of its shape (the renderer tints it) with a
  * band at its front, and its aprons on the ground. */
-export function ghostMesh(L, area, x, y, rot, pal) {
+export function ghostMesh(L, area, x, y, rot, pal, zone=null, design=null) {
   const cell = L.cell;
   const m = new Mesh();
   const s = L.shapes[area];
@@ -378,11 +442,31 @@ export function ghostMesh(L, area, x, y, rot, pal) {
   const f = frame(rot, x * cell, y * cell, lw, ld);
   const lm = new Mesh();
   const h = ghostHeight(area);
-  lm.box(0.2, 0.06, 0.2, lw - 0.2, h, ld - 0.2, pal.wall);
-  lm.box(0.2, 0.06, ld - 0.6, lw - 0.2, Math.min(h, 1.2) + 0.05, ld - 0.2, pal.paint);
+  const paint=design?palette(design.look):pal;
+  lm.box(0.2, 0.06, 0.2, lw - 0.2, h, ld - 0.2, area==='parking'?paint.asphalt:paint.wall,{top:area==='parking'?paint.asphalt:paint.roof});
+  if(area==='parking') parkingGeometry(lm,{x0:0,x1:lw,z0:0,z1:ld},zone||{},paint,L.parking_per||12,AREAS.parking,h+.03);
+  else buildingStyle(lm,{x0:0,x1:lw,z0:0,z1:ld},h,design?.style,paint,AREAS[area],area);
+  lm.box(0.2, 0.06, ld - 0.6, lw - 0.2, Math.min(h, 1.2) + 0.05, ld - 0.2, paint.paint);
   if (s.front) lm.flat(0, ld, lw, ld + s.front * cell, 0.08, pal.paint);
   if (s.back) lm.flat(0, -s.back * cell, lw, 0, 0.08, pal.paint);
   m.append(lm, f);
+  return m;
+}
+
+/** World-space X (red) and Z (blue) arrows for precise editing; the controls nudge one grid cell. */
+export function transformGizmo(L,area,x,y,rot) {
+  const m=new Mesh(),s=L.shapes[area],c=L.cell;
+  if(!s)return m;
+  const cx=(x+(rot%2?s.h:s.w)/2)*c, cz=(y+(rot%2?s.w:s.h)/2)*c, h=ghostHeight(area)+1.4;
+  const red=[.95,.18,.17],blue=[.12,.52,1],white=[.92,.94,.98];
+  m.box(cx-.6,h-.3,cz-.6,cx+.6,h+.3,cz+.6,white);
+  m.box(cx-7,h-.16,cz-.16,cx+7,h+.16,cz+.16,red);
+  m.box(cx-.16,h-.16,cz-7,cx+.16,h+.16,cz+7,blue);
+  const arrow=(tip,a,b,col)=>m.quad(tip,b,a,tip,[0,1,0],col);
+  arrow([cx+9,h,cz],[cx+6,h,cz+1],[cx+6,h,cz-1],red);
+  arrow([cx-9,h,cz],[cx-6,h,cz-1],[cx-6,h,cz+1],red);
+  arrow([cx,h,cz+9],[cx-1,h,cz+6],[cx+1,h,cz+6],blue);
+  arrow([cx,h,cz-9],[cx+1,h,cz-6],[cx-1,h,cz-6],blue);
   return m;
 }
 

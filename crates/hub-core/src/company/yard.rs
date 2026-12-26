@@ -211,6 +211,9 @@ pub fn reconcile(s: &mut Site) {
             }
         }
     }
+    let active: Vec<u32> = standing(s).map(|p| p.id).collect();
+    s.building_designs.retain(|d| active.contains(&d.module));
+    s.parking_zones.retain(|z| active.contains(&z.module));
 }
 
 /// Whether the next level of an area is put down somewhere (a module more) rather than built
@@ -250,6 +253,32 @@ pub fn build_at(c: &mut Company, area: Area, x: i32, y: i32, rot: u8) -> Result<
     Ok(())
 }
 
+/// A new plot or building is customised before its purchase. Validate before taking cash.
+/// Existing upgrades (a pump or storey more) keep the design already standing.
+pub fn build_custom(c: &mut Company, area: Area, at: Option<(i32, i32, u8)>, mut parking: Option<ParkingZone>, mut design: Option<BuildingDesign>) -> Result<(), &'static str> {
+    if let Some(z) = &parking {
+        if area != Area::Parking { return Err("Invalid parking configuration."); }
+        validate_parking(z)?;
+    }
+    if let Some(d) = &mut design {
+        if !matches!(area, Area::Workshop | Area::Wash | Area::Fuel | Area::Offices) { return Err("Invalid building design."); }
+        validate_design(d)?;
+    }
+    reconcile(&mut c.site);
+    if !needs_place(&c.site, area) {
+        if parking.is_some() || design.is_some() { return Err("This is not put down on the yard."); }
+        return depot::build(c, area);
+    }
+    let (x, y, rot) = at.or_else(|| spot(&c.site, area)).ok_or("There is no room for it on the yard: buy more land.")?;
+    build_at(c, area, x, y, rot)?;
+    let id = c.site.placed_counter;
+    if let Some(z) = &mut parking { z.module = id; }
+    if let Some(d) = &mut design { d.module = id; }
+    c.site.parking_zones.extend(parking);
+    c.site.building_designs.extend(design);
+    Ok(())
+}
+
 /// Move a module (free, at once); not one being built.
 pub fn move_module(c: &mut Company, id: u32, x: i32, y: i32, rot: u8) -> Result<(), &'static str> {
     reconcile(&mut c.site);
@@ -284,9 +313,83 @@ pub fn demolish(c: &mut Company, id: u32) -> Result<(), &'static str> {
     }
     c.site.layout.remove(k);
     c.site.parking_assignments.retain(|p| p.module != id);
+    c.site.parking_zones.retain(|p| p.module != id);
+    c.site.building_designs.retain(|d| d.module != id);
     c.site.set_level(area, after);
     reconcile(&mut c.site);
     Ok(())
+}
+
+/// Per-module parking preferences; older saves use straight, general parking.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct ParkingZone {
+    pub module: u32,
+    pub name: String,
+    pub diagonal: bool,
+    pub parts: bool,
+    pub surface: String,
+}
+
+pub fn zone(s: &Site, module: u32) -> ParkingZone {
+    s.parking_zones.iter().find(|z| z.module == module).cloned().unwrap_or(ParkingZone {
+        module, surface: "asphalt".into(), ..Default::default()
+    })
+}
+
+fn validate_parking(z: &ParkingZone) -> Result<(), &'static str> {
+    if z.name.chars().count() > 40 || !matches!(z.surface.as_str(), "asphalt" | "concrete" | "gravel") { return Err("Invalid parking configuration."); }
+    Ok(())
+}
+
+pub fn configure(c: &mut Company, z: ParkingZone) -> Result<(), &'static str> {
+    reconcile(&mut c.site);
+    if !c.site.layout.iter().any(|m| m.id == z.module && m.area == Area::Parking) { return Err("This parking block does not exist."); }
+    validate_parking(&z)?;
+    if z.parts {
+        let ids: Vec<_> = c.fleet.iter().filter(|v| v.fire_damage.is_none()).map(|v| v.id).collect();
+        c.site.parking_assignments.retain(|p| p.module != z.module || !ids.contains(&p.vehicle));
+    }
+    c.site.parking_zones.retain(|a| a.module != z.module);
+    c.site.parking_zones.push(z);
+    Ok(())
+}
+
+/// Building variants are visual only: the level, upkeep and throughput remain unchanged.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct BuildingDesign {
+    pub module: u32,
+    pub name: String,
+    pub style: String,
+    pub look: depot::Look,
+}
+
+fn validate_design(d: &mut BuildingDesign) -> Result<(), &'static str> {
+    d.name = d.name.trim().to_owned();
+    if d.name.chars().count() > 40 || !matches!(d.style.as_str(), "standard" | "modern" | "traditional" | "industrial") { return Err("Invalid building design."); }
+    for colour in [&mut d.look.wall, &mut d.look.roof, &mut d.look.trim, &mut d.look.door] {
+        if let Some(value) = colour.as_ref() {
+            *colour = Some(depot::colour(value).ok_or("Invalid building design.")?);
+        }
+    }
+    Ok(())
+}
+
+pub fn design(s: &Site, module: u32) -> Option<&BuildingDesign> {
+    s.building_designs.iter().find(|d| d.module == module)
+}
+
+pub fn configure_building(c: &mut Company, mut d: BuildingDesign) -> Result<(), &'static str> {
+    validate_design(&mut d)?;
+    reconcile(&mut c.site);
+    if !c.site.layout.iter().any(|m| m.id == d.module && matches!(m.area, Area::Workshop | Area::Wash | Area::Fuel | Area::Offices)) { return Err("This building does not exist."); }
+    c.site.building_designs.retain(|old| old.module != d.module);
+    c.site.building_designs.push(d);
+    Ok(())
+}
+
+pub fn parts_bays(s: &Site) -> usize {
+    if !s.parking_zones.iter().any(|z| z.parts) { return 0; }
+    parking_bays(s).iter().filter(|(module, _)| zone(s, *module).parts).count()
 }
 
 /// Bays in the same order as the yard renderer. Each key survives moving its module.
@@ -302,16 +405,22 @@ pub fn parking_bays(s: &Site) -> Vec<(u32, u32)> {
 pub fn parked(c: &Company) -> (Vec<Option<u32>>, Vec<u32>) {
     let bays = parking_bays(&c.site);
     let mut slots = vec![None; bays.len()];
+    let donor_bay: Vec<_> = bays.iter().map(|(module, _)| zone(&c.site, *module).parts).collect();
     let mut fleet: Vec<_> = c.fleet.iter().filter(|v| v.held_on(&c.date) && !v.in_workshop(&c.date)).collect();
     fleet.sort_by_key(|v| (v.number.len(), v.number.clone()));
     for a in &c.site.parking_assignments {
         if !fleet.iter().any(|v| v.id == a.vehicle) || slots.contains(&Some(a.vehicle)) { continue; }
-        if let Some(i) = bays.iter().position(|b| *b == (a.module, a.slot)) { if slots[i].is_none() { slots[i] = Some(a.vehicle); } }
+        if let Some(i) = bays.iter().position(|b| *b == (a.module, a.slot)) { if slots[i].is_none() && (!donor_bay[i] || c.vehicle(a.vehicle).is_some_and(|v| v.fire_damage.is_some())) { slots[i] = Some(a.vehicle); } }
     }
     let mut street = Vec::new();
+    // First fill dedicated donor bays, then ordinary bays. Never park working buses in donor-only areas.
+    fleet.sort_by_key(|v| v.fire_damage.is_some());
     for v in fleet {
         if slots.contains(&Some(v.id)) { continue; }
-        if let Some(i) = slots.iter().position(Option::is_none) { slots[i] = Some(v.id); } else { street.push(v.id); }
+        let donor = v.fire_damage.is_some();
+        let find = |parts| slots.iter().enumerate().position(|(i, slot)| slot.is_none() && donor_bay[i] == parts);
+        let target = if donor { find(true).or_else(|| find(false)) } else { find(false) };
+        if let Some(i) = target { slots[i] = Some(v.id); } else { street.push(v.id); }
     }
     (slots, street)
 }
@@ -326,7 +435,12 @@ pub fn move_bus(c: &mut Company, id: u32, module: u32, slot: u32) -> Result<(), 
     if from.is_none() && !street.contains(&id) { return Err("This bus is not at the depot."); }
     let active = |id| c.clock.today.as_ref().filter(|s| s.date == c.date).is_some_and(|s| { let n = c.clock.minute as i32; super::control::busy(s).iter().any(|&(v, start, end)| v == id && start <= n && n < end) });
     if active(id) || slots[to].is_some_and(active) { return Err("A bus on duty cannot be moved."); }
-    if let Some(from) = from { slots.swap(from, to); } else { slots[to] = Some(id); }
+    let donor = |id| c.vehicle(id).is_some_and(|v| v.fire_damage.is_some());
+    if zone(&c.site, module).parts && !donor(id) { return Err("This parking block is reserved for parts donors."); }
+    if let Some(from) = from {
+        if zone(&c.site, bays[from].0).parts && slots[to].is_some_and(|other| !donor(other)) { return Err("This parking block is reserved for parts donors."); }
+        slots.swap(from, to);
+    } else { slots[to] = Some(id); }
     // Save the entire occupancy so unassigned buses do not reshuffle after the move. Keep workshop reservations where possible.
     let previous = std::mem::take(&mut c.site.parking_assignments);
     c.site.parking_assignments = bays.iter().zip(slots).filter_map(|(&(module, slot), vehicle)| vehicle.map(|vehicle| depot::ParkingAssignment { vehicle, module, slot })).collect();
@@ -443,6 +557,43 @@ mod tests {
         depot::build(&mut c, Area::Parking).unwrap();
         assert!(c.site.works.is_empty());
         assert_eq!(c.site.layout.iter().filter(|p| p.area == Area::Parking).count(), 2);
+        clear(&c.site);
+    }
+
+    #[test]
+    fn catalogue_purchase_persists_variant_and_building_design() {
+        let mut c = company();
+        reconcile(&mut c.site);
+        let money = c.cash;
+        let mut z = ParkingZone { module: 0, name: "Parts park".into(), diagonal: true, parts: true, surface: "invalid".into() };
+        assert!(build_custom(&mut c, Area::Parking, None, Some(z.clone()), None).is_err());
+        assert_eq!(c.cash, money);
+        z.surface = "gravel".into();
+        build_custom(&mut c, Area::Parking, None, Some(z.clone()), None).unwrap();
+        let park = c.site.placed_counter;
+        z.module = park;
+        assert_eq!(zone(&c.site, park), z);
+        assert!(c.cash < money);
+        assert_eq!(parts_bays(&c.site), depot::SPACES_PER_LEVEL as usize);
+        let d = BuildingDesign { module: 0, name: "Modern workshop".into(), style: "modern".into(), look: depot::Look { wall: Some("#123456".into()), finish: depot::Finish::Plaster, ..Default::default() } };
+        build_custom(&mut c, Area::Wash, None, None, Some(d.clone())).unwrap();
+        let id = c.site.placed_counter;
+        let mut expected = d;
+        expected.module = id;
+        assert_eq!(design(&c.site, id), Some(&expected));
+        let saved: Site = serde_json::from_str(&serde_json::to_string(&c.site).unwrap()).unwrap();
+        assert_eq!(design(&saved, id), Some(&expected));
+        assert_eq!(zone(&saved, park), z);
+        expected.style = "traditional".into();
+        configure_building(&mut c, expected.clone()).unwrap();
+        assert_eq!(design(&c.site, id), Some(&expected));
+        let b = *c.site.layout.iter().find(|p| p.id == id).unwrap();
+        let cash = c.cash;
+        move_module(&mut c, id, b.x, b.y, b.rot).unwrap();
+        assert_eq!(cash, c.cash);
+        assert_eq!(design(&c.site, id), Some(&expected));
+        demolish(&mut c,id).unwrap();
+        assert!(design(&c.site,id).is_none());
         clear(&c.site);
     }
 

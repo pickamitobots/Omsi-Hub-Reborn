@@ -18,6 +18,7 @@ local EVERY = 2
 local wait = 0
 local has = {}
 local translate
+local session_issued
 
 -- the functions this reads with, looked up in `omsi` itself (an openOMSI without game.has);
 -- each is used where the game has it (an empty table is written as `{}`: Omsi-Hub reads it as
@@ -34,8 +35,9 @@ local function fn(name)
   return nil
 end
 
-function M.setup(functions, translate_trip)
+function M.setup(functions, translate_trip, issued)
   translate = translate_trip
+  session_issued = issued
   has = {}
   for k, v in pairs(functions or {}) do has[k] = v end
   for _, n in ipairs(M.NEEDS) do has[n] = fn(n) ~= nil end
@@ -83,7 +85,7 @@ end
 
 -- what is on the road now, as Omsi-Hub reads it
 function M.snapshot(now, clock)
-  local out = { at = now, clock = clock, map = map_path(), vehicles = {}, buses = {}, players = {} }
+  local out = { at = now, clock = clock, map = map_path(), vehicles = {}, buses = {}, players = {}, issued = session_issued }
   local first
   if has["position"] then
     local x, y, _, heading = omsi.position()
@@ -116,12 +118,12 @@ function M.snapshot(now, clock)
   if has["timetable.buses"] then
     for _, b in ipairs(omsi.timetable.buses() or {}) do
       if type(b) == "table" and b.x and b.y then
-        local line, tour, trip = b.line, b.tour, b.trip
-        if translate then line, tour, trip = translate(line, tour, trip, b.departure) end
+        local line, tour, trip, vehicle_id = b.line, b.tour, b.trip, nil
+        if translate then line, tour, trip, vehicle_id = translate(line, tour, trip, b.departure) end
         if line ~= nil then
         out.buses[#out.buses + 1] = {
           id = b.id, x = dm(b.x), y = dm(b.y), heading = dm(heading_of[b.id] or 0),
-          line = tostring(line or ""), tour = tostring(tour or ""), trip = trip, terminus = b.terminus or "",
+          line = tostring(line or ""), tour = tostring(tour or ""), trip = trip, terminus = b.terminus or "", vehicle_id = vehicle_id,
           delay = b.delay, number = b.number and tostring(b.number) or "", at_stop = b.at_stop == true,
         }
         first = first or { b.x, b.y }

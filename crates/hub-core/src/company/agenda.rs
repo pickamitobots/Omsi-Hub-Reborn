@@ -765,7 +765,7 @@ fn fleet(c: &Company, k: &Known, broken: &[Broke], out: &mut Vec<Entry>) {
         }
         // its next service, at the kilometres it runs a day (today's as planned, else the
         // fleet's of the last days); a service ordered at the workshop is said there
-        if v.held_on(today) && !c.site.jobs.iter().any(|j| j.vehicle == v.id && j.kind == JobKind::Service) {
+        if v.held_on(today) && v.fire_damage.is_none() && !c.site.jobs.iter().any(|j| j.vehicle == v.id && j.kind == JobKind::Service) {
             let per_day = k.today.map(|p| bus_km(p, v.id)).filter(|x| *x > 0.0).unwrap_or(daily);
             let left = v.next_service_km - v.km;
             // (in the workshop: counted from the day it is back)
@@ -1082,6 +1082,7 @@ mod tests {
             age_from: Default::default(),
             built_auto: None,
             number_auto: None,
+            fire_damage: None,
         }
     }
 

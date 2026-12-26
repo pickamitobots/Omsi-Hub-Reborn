@@ -148,7 +148,7 @@ fn is_one_of(t: &TourOfDay, keys: &[(String, String)]) -> bool {
 /// (`live`) need neither.
 pub fn assign(c: &Company, tours: Vec<TourOfDay>, player: &[(String, String)], live: &[(String, String)]) -> Plan {
     let date = c.date.clone();
-    let mut buses: Vec<(u32, BusSize, i32)> = c.fleet.iter().filter(|v| v.held_on(&date) && !v.in_workshop(&date) && v.condition >= 20.0).map(|v| (v.id, v.kind.size, i32::MIN)).collect();
+    let mut buses: Vec<(u32, BusSize, i32)> = c.fleet.iter().filter(|v| v.held_on(&date) && v.fire_damage.is_none() && !v.in_workshop(&date) && v.condition >= 20.0).map(|v| (v.id, v.kind.size, i32::MIN)).collect();
     let mut people: Vec<(u32, Vec<Block>)> = c.staff.iter().filter(|e| staff::drives(e) && e.employed_on(&date) && !e.absent(&date) && e.week_days < WEEK_DAYS).map(|e| (e.id, Vec::new())).collect();
     let mut plans: Vec<TourPlan> = Vec::new();
     let mut tours = tours;
@@ -709,6 +709,7 @@ pub fn close_day_with(c: &mut Company, tours: Vec<TourOfDay>, unassigned: &[(Str
     // (every journey of the day for the bus contracts to judge: `bus_contracts::close_day`)
     let mut journeys = super::bus_contracts::Journeys::default();
 
+    let mut measured_km = std::collections::HashMap::<u32, f64>::new();
     // 1. what the player drove himself (measured)
     let mut player: Vec<(String, String)> = Vec::new();
     let mut seen = c.trips_seen;
@@ -718,11 +719,12 @@ pub fn close_day_with(c: &mut Company, tours: Vec<TourOfDay>, unassigned: &[(Str
         let Some(li) = line_index(c, &t.line) else { continue };
         let km = t.metres / 1000.0;
         let km = if km.is_finite() && km > 0.0 && km <= (t.seconds / 3600.0 * 100.0).max(10.0) { km } else { 0.0 };
-        let vehicle = c.fleet.iter_mut().find(|v| v.bus.eq_ignore_ascii_case(&t.bus));
+        let vehicle = c.fleet.iter_mut().find(|v| v.fire_damage.is_none() && v.bus.eq_ignore_ascii_case(&t.bus));
         let (kind, age) = match vehicle {
             Some(v) => {
                 v.km += km;
                 v.condition = (v.condition - km * wear_km).max(0.0);
+                *measured_km.entry(v.id).or_default() += km;
                 (v.kind, dates::years_between(&v.built, &date))
             }
             None => (BusKind { size: BusSize::Solo, drive: Drive::Diesel }, 5.0),
@@ -767,6 +769,7 @@ pub fn close_day_with(c: &mut Company, tours: Vec<TourOfDay>, unassigned: &[(Str
                 let Some(li) = line_index(c, &line) else { continue };
                 journeys.ran(&c.lines[li].name, &tour, (delay / 60.0).trunc() as i32, false, vehicle, None, None);
                 if let Some(v) = vehicle.and_then(|id| c.fleet.iter_mut().find(|v| v.id == id)) {
+                    *measured_km.entry(v.id).or_default() += km.max(0.0);
                     v.km += km.max(0.0);
                     v.condition = (v.condition - km.max(0.0) * wear_km).max(0.0);
                     let age = dates::years_between(&v.built, &date);
@@ -1146,11 +1149,16 @@ pub fn close_day_with(c: &mut Company, tours: Vec<TourOfDay>, unassigned: &[(Str
     let warranted = super::dealer::warranted(c, &date);
     // (the company's own mechanics have a broken-down bus back a day sooner)
     let mechanics = super::training::mechanics(c, &date);
+    let mut fires = Vec::new();
     for v in c.fleet.iter_mut() {
+        if v.fire_damage.is_some() { continue; }
+        let mut driven = measured_km.get(&v.id).copied().unwrap_or(0.0);
         if let Some((_, km)) = bus_km.iter().find(|b| b.0 == v.id) {
             v.km += km;
+            driven += km;
             v.condition = (v.condition - km * wear_km).max(0.0);
         }
+        if super::fire::roll(&c.id, &date, v, driven) { fires.push(v.id); continue; }
         if let Some(x) = cut.iter().find(|x| x.vehicle == v.id && x.accident) {
             // (an accident: in the workshop for its damage, booked with the day's accidents)
             let mut crash = Rng::of(&[&c.id, "crash-days", &x.vehicle.to_string()], dates::parse(&date).unwrap_or(0));
@@ -1180,6 +1188,7 @@ pub fn close_day_with(c: &mut Company, tours: Vec<TourOfDay>, unassigned: &[(Str
             serviced.push(v.id);
         }
     }
+    for id in fires { super::fire::burn(c, id, &date); }
     for (cost, text) in repairs {
         c.book(BookingKind::Repair, -cost, text, false);
     }

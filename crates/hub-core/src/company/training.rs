@@ -568,7 +568,7 @@ pub fn service_labour(c: &Company) -> Cents {
 /// could be serviced every day, the labour booked as saved every time.)
 pub fn can_service(c: &Company, v: &Vehicle) -> bool {
     let worn = 90.0_f64.min(market::serviced_condition(dates::years_between(&v.built, &c.date)) - 10.0);
-    player_can(c, CourseKind::PlayerService)
+    v.fire_damage.is_none() && player_can(c, CourseKind::PlayerService)
         && !v.in_workshop(&c.date)
         && (v.km >= v.next_service_km - 5_000.0 || v.condition < worn)
         && !c.progress.jobs.iter().any(|j| j.vehicle == v.id && j.date == c.date)

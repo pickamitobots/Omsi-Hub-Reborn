@@ -150,12 +150,13 @@ fn bus_at(c: &Company, v: &co::Vehicle) -> Value {
         tip.push_str(&format!("  ·  {}", trf("in the workshop until %{date}", &[("date", &day_label(v.workshop_until.as_deref().unwrap_or("")))])));
     }
     // (the livery it wears: the house livery once the studio made one, as the game gets it)
+    if v.fire_damage.is_some() { tip.push_str(&format!(" — {}", tr("Burnt — parts donor"))); }
     let paint = v.house_livery.clone().filter(|h| !h.trim().is_empty()).unwrap_or_else(|| v.livery.clone());
     let out = c.clock.today.as_ref().filter(|s| s.date == c.date).is_some_and(|s| {
         let now = c.clock.minute as i32;
         co::control::busy(s).iter().any(|&(id, from, to)| id == v.id && from <= now && now < to)
     });
-    json!({ "id": v.id, "number": v.number, "size": v.kind.size, "file": v.bus, "paint": paint, "tip": tip, "out": out })
+    json!({ "id": v.id, "number": v.number, "size": v.kind.size, "file": v.bus, "paint": paint, "tip": tip, "fire": v.fire_damage.as_ref().map(|d| d.texture).unwrap_or(0), "out": out && v.fire_damage.is_none() })
 }
 
 /// The parking's spaces, a bus each (null: free), then the buses in the street. Each bus keeps
@@ -202,7 +203,7 @@ fn plan(c: &Company) -> Value {
         "offices": offices, "hall": hall, "wash": wash, "fuel": fuel, "parking": parking,
         "in_ws": in_ws.iter().map(|v| bus_at(c, v)).collect::<Vec<_>>(),
         "parked": spaces(c, &fleet),
-        "parking_bays": yard::parking_bays(&c.site).iter().map(|(module, slot)| json!({ "module": module, "slot": slot })).collect::<Vec<_>>(),
+        "parking_bays": yard::parking_bays(&c.site).iter().map(|(module, slot)| json!({ "module": module, "slot": slot, "parts": yard::zone(&c.site, *module).parts })).collect::<Vec<_>>(),
         "layout": layout(c),
         "upgrades": c.site.upgrades.iter().map(|u| u.key()).collect::<Vec<_>>(),
         "look": look(&c.site.look),
@@ -244,7 +245,8 @@ fn layout(c: &Company) -> Value {
         let r = p.rect();
         json!({
             "id": p.id, "area": p.area.key(), "x": r.x, "y": r.y, "w": r.w, "h": r.h, "rot": p.rot, "aprons": p.aprons(),
-            "building": building, "works": works,
+            "building": building, "works": works, "zone": (p.area == Area::Parking).then(|| yard::zone(&site, p.id)),
+            "design": yard::design(&site, p.id),
             "title": tr(p.area.label()), "what": effect(c, p.area),
         })
     };
@@ -348,7 +350,7 @@ fn upgrades(c: &Company, a: Area) -> Vec<Value> {
 /// (`depot::workshop`).
 fn workshop(c: &Company, selected: Option<u32>) -> Value {
     let today = c.date.clone();
-    let mut buses: Vec<&co::Vehicle> = c.fleet.iter().filter(|v| v.held_on(&today) && c.site.job_of(v.id).is_none()).collect();
+    let mut buses: Vec<&co::Vehicle> = c.fleet.iter().filter(|v| v.held_on(&today) && v.fire_damage.is_none() && c.site.job_of(v.id).is_none()).collect();
     buses.sort_by(|a, b| (Some(b.id) == selected).cmp(&(Some(a.id) == selected)).then(a.condition.total_cmp(&b.condition)));
     let jobs: Vec<Value> = c
         .site
@@ -426,6 +428,12 @@ fn i32_arg(args: &Value, name: &str) -> i32 {
     args.get(name).and_then(Value::as_i64).unwrap_or(0) as i32
 }
 
+fn build_custom(c: &mut Company, a: Area, at: Option<(i32, i32, u8)>, args: &Value) -> Result<(), &'static str> {
+    let zone = serde_json::from_value::<Option<yard::ParkingZone>>(args["zone"].clone()).map_err(|_| "Invalid parking configuration.")?;
+    let design = serde_json::from_value::<Option<yard::BuildingDesign>>(args["design"].clone()).map_err(|_| "Invalid building design.")?;
+    yard::build_custom(c, a, at, zone, design)
+}
+
 pub fn act(s: &mut Session, what: &str, args: &Value) -> Option<Answer> {
     Some(match what {
         "depot_build_at" => {
@@ -435,11 +443,29 @@ pub fn act(s: &mut Session, what: &str, args: &Value) -> Option<Answer> {
                 return Some(no);
             }
             let (x, y, rot) = (i32_arg(args, "x"), i32_arg(args, "y"), u32_arg(args, "rot") as u8);
-            match apply(s, |c| yard::build_at(c, a, x, y, rot)) {
+            match apply(s, |c| build_custom(c, a, Some((x, y, rot)), args)) {
                 Ok(()) => {
                     s.say(trf("Building work has begun: %{what}.", &[("what", &tr(a.label()))]), false);
                     Ok(json!({ "ok": true }))
                 }
+                Err(p) => popup_answer(p),
+            }
+        }
+        "depot_configure_parking" => {
+            let z = yard::ParkingZone { module: u32_arg(args, "module"), name: str_arg(args, "name").trim().to_owned(),
+                diagonal: args["diagonal"].as_bool().unwrap_or(false), parts: args["parts"].as_bool().unwrap_or(false),
+                surface: str_arg(args, "surface").to_owned() };
+            match apply(s, |c| yard::configure(c, z)) {
+                Ok(()) => Ok(json!({ "ok": true })),
+                Err(p) => popup_answer(p),
+            }
+        }
+        "depot_configure_building" => {
+            match apply(s, |c| {
+                let d = serde_json::from_value::<yard::BuildingDesign>(args["design"].clone()).map_err(|_| "Invalid building design.")?;
+                yard::configure_building(c, d)
+            }) {
+                Ok(()) => Ok(json!({ "ok": true })),
                 Err(p) => popup_answer(p),
             }
         }
@@ -490,11 +516,11 @@ pub fn act(s: &mut Session, what: &str, args: &Value) -> Option<Answer> {
             if let Some(no) = first_refusal(&c, a) {
                 return Some(no);
             }
-            match apply(s, |c| dp::build(c, a)) {
+            match apply(s, |c| build_custom(c, a, None, args)) {
                 Ok(()) => {
                     let t = trf("Building work has begun: %{what}.", &[("what", &tr(a.label()))]);
                     s.say(t, false);
-                    Ok(json!({}))
+                    Ok(json!({ "ok": true }))
                 }
                 Err(p) => popup_answer(p),
             }

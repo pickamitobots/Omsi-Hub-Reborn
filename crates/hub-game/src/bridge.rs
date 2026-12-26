@@ -630,6 +630,8 @@ pub fn read_status(plugin_dir: &Path) -> Option<Status> {
 pub struct Traffic {
     /// The real time (Unix seconds) and the game's clock.
     pub at: f64,
+    /// Only present for a Reborn external-fleet session.
+    pub issued: Option<u64>,
     pub clock: Option<f64>,
     /// The map the game drives on (its global.cfg, as the game names it).
     pub map: String,
@@ -692,6 +694,8 @@ pub struct Vehicle {
 #[serde(default)]
 pub struct GameBus {
     pub id: Option<i64>,
+    /// Exact company vehicle binding, not the game's transient AI ID.
+    pub vehicle_id: Option<u32>,
     pub x: f64,
     pub y: f64,
     pub heading: f64,
@@ -737,6 +741,9 @@ pub struct Fleet {
     pub trips: Vec<FleetTrip>,
     /// External openOMSI's generated, single-vehicle timetable groups are mounted.
     pub exact: bool,
+    /// The original exact bindings of vehicles withdrawn due to fire during this session.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fire_trips: Vec<FleetTrip>,
 }
 
 /// A trip of the timetable a bus of the company runs: the timetable's line and tour, the time
@@ -756,6 +763,8 @@ pub struct FleetTrip {
     pub paint: String,
     pub number: String,
     pub plate: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub fire_notice: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub ai_line: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -796,6 +805,14 @@ pub fn clear_fleet(plugin_dir: &Path) -> std::io::Result<()> {
 pub fn write_reborn_fleet_session(plugin_dir: &Path, company: &str, issued: u64) -> std::io::Result<()> {
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
     write_atomic(&plugin_dir.join(DATA_DIR).join(REBORN_FLEET_SESSION), &serde_json::json!({"company": company, "issued": issued, "at": at}).to_string())
+}
+
+/// Check the same local authorization the external fleet Lua module checks.
+pub fn reborn_fleet_session_active(plugin_dir: &Path, company: &str, issued: u64, now: f64) -> bool {
+    std::fs::read_to_string(plugin_dir.join(DATA_DIR).join(REBORN_FLEET_SESSION)).ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .is_some_and(|s| s["company"].as_str() == Some(company) && s["issued"].as_u64() == Some(issued)
+            && s["at"].as_f64().is_some_and(|at| (-5.0..=30.0).contains(&(now - at))))
 }
 
 pub fn clear_reborn_fleet_session(plugin_dir: &Path) -> std::io::Result<()> {
@@ -1047,6 +1064,7 @@ mod tests {
             map: "maps/Grundorf/global.cfg".into(),
             date: "2026-10-26".into(),
             exact: false,
+            fire_trips: Vec::new(),
             trips: vec![FleetTrip { line: "1".into(), tour: "2".into(), departure: Some(36_000.0), delay: 120.0, ..Default::default() }],
         };
         assert!(write_fleet(&d, &f).unwrap());

@@ -157,14 +157,14 @@ function Adverts({ a }) {
 // --- the dialogs ----------------------------------------------------------------------------
 
 /** The photo's place and the livery on a dialog's left (`fleet::bus_side`). */
-function BusSide({ file, name, kind, livery, onLivery, design, designTip, onDesign, note }) {
+function BusSide({ file, name, kind, livery, onLivery, design, designTip, onDesign, note, burnt }) {
   const k = Math.max(0, livery.options.findIndex(([p]) => p === livery.value));
   return html`<div class="co-busside">
     <${Photo} file=${file} paint=${livery.value} name=${name} />
     <div class="kind">${kind}</div>
-    <label class="co-label" style="margin-top:10px">${livery.label}</label>
+    ${!burnt && html`<label class="co-label" style="margin-top:10px">${livery.label}</label>
     <${Select} value=${k} options=${livery.options.map(([, l]) => l)} onChange=${(i) => onLivery(livery.options[i][0])} style="margin-top:4px" />
-    ${design ? html`<${Btn} kind="ghost" icon="livery_fill" label=${design} title=${designTip} style="width:100%;margin-top:10px" onClick=${onDesign} />` : html`<p class="co-note" style="margin-top:12px">${note}</p>`}
+    ${design ? html`<${Btn} kind="ghost" icon="livery_fill" label=${design} title=${designTip} style="width:100%;margin-top:10px" onClick=${onDesign} />` : html`<p class="co-note" style="margin-top:12px">${note}</p>`}`}
   </div>`;
 }
 
@@ -200,14 +200,15 @@ export function VehicleDialog({ d }) {
   if (useGone(v, close) || !v) return null;
   const foot = html`
     ${v.scrap && html`<${Btn} kind="danger" icon="delete_forever" label=${v.scrap} onClick=${() => setCo({ dialog: { kind: "confirm", what: "scrap", id: d.id } })} />`}
-    <${Btn} kind="danger" label=${v.sell} onClick=${() => setCo({ dialog: { kind: 'confirm', what: 'sell', id: d.id } })} />
+    ${v.recover_parts && html`<${Btn} kind="primary" icon="build" label=${v.recover_parts} onClick=${() => act("bus_harvest", { id: d.id })} />`}
+    ${!v.burnt && html`<${Btn} kind="danger" label=${v.sell} onClick=${() => setCo({ dialog: { kind: 'confirm', what: 'sell', id: d.id } })} />
     <${Btn} icon="construction" label=${v.service} onClick=${() => act('bus_service', { id: d.id })} />
-    <${Btn} icon="groups" label=${v.train} onClick=${() => (setUi('people', { tab: 2, group: 1, first: 0 }), setCo({ dialog: null }), goTab(2))} />
+    <${Btn} icon="groups" label=${v.train} onClick=${() => (setUi('people', { tab: 2, group: 1, first: 0 }), setCo({ dialog: null }), goTab(2))} />`}
     <span class="rest"></span>
     <${Btn} kind="primary" label=${v.close} onClick=${close} />`;
   return html`<${Dialog} icon="directions_bus" title=${v.title} w=${920} h=${640} onClose=${close} foot=${foot}>
     <div class="co-busdialog">
-      <${BusSide} file=${v.file} name=${v.name} kind=${v.bus_kind} livery=${v.livery} onLivery=${(p) => act('bus_livery', { id: d.id, livery: p })} design=${v.design} designTip=${v.design_tip} onDesign=${() => act('design_livery', { id: d.id })} />
+      <${BusSide} burnt=${v.burnt} file=${v.file} name=${v.name} kind=${v.bus_kind} livery=${v.livery} onLivery=${(p) => act('bus_livery', { id: d.id, livery: p })} design=${v.design} designTip=${v.design_tip} onDesign=${() => act('design_livery', { id: d.id })} />
       <div class="right">${v.rows.map((r) => html`<${PriceRow} r=${r} />`)}
         ${v.age && html`<${AgeSet} a=${v.age} onSet=${(y) => act('bus_age', { id: d.id, year: y })} />`}
         <div class=${'co-para t-' + v.tone} style="font-weight:700;margin-top:10px;line-height:26px">${v.status}</div>

@@ -15,9 +15,11 @@
 // new company's building credit stands over the list while some is left, and the last row is
 // the depot's look - its walls', roofs', trims' and doors' colours and what its walls are of.
 
-import { html, tr, ui, setUi, useSize, textW, Icon, Btn, Section, Figure, Tag, Meter, Plate, IconBtn, Seg, rgbOf, inkOn, fill } from './kit.js';
+import { html, tr, ui, setUi, setCo, useSize, textW, Icon, Btn, Section, Figure, Tag, Meter, Plate, IconBtn, Seg, rgbOf, inkOn, fill } from './kit.js';
 import { useMore, actMore, TextIn, box, fillOf, useListSize } from './more.js';
 import { Depot3D } from './depot3d/view.js';
+import { useState } from './kit.js';
+import { DepotCatalog, customArea } from './depot-config.js';
 
 const ASPHALT = [25, 31, 44];
 const ROOF = [38, 46, 62];
@@ -36,36 +38,62 @@ export function DepotPage() {
   if (v?.figures && size.w > 0) {
     const W = size.w;
     const H = size.h;
+    const walking=!!st.walk && st.view==='3d' && !st.no3d && !!v.plan.layout;
     const gap = 16;
-    const leftW = Math.max(420, (W - gap) * 0.56);
+    const leftW = walking?W:Math.max(420, (W - gap) * 0.56);
     const rx = leftW + gap;
     const rw = Math.max(0, W - leftW - gap);
-    const fh = 100;
+    const fh = walking?0:100;
     const fw = (leftW - 3 * 12) / 4;
     const bh = Math.min(6 * 62 + 56, H * 0.62);
     const pw = leftW - 36;
-    const movingBus = v.plan.parked.find(b => b?.id === st.selected && !b.out);
-    const ph = Math.max(0, H - fh - 12 - 58 - (movingBus ? 38 : 0));
+    const movingBus = !walking && v.plan.parked.find(b => b?.id === st.selected && !b.out);
+    const ph = Math.max(0, H - fh - (walking?0:12) - 58 - (movingBus ? 38 : 0));
     const names = Object.fromEntries(v.build.rows.map((a) => [a.key, { label: a.label, icon: a.icon }]));
     const pick = (id) => setUi('depot', { selected: st.selected === id ? null : id, moving: false });
     const views = [['3d', tr(st.no3d ? 'Retry 3D' : '3D')], ['2d', tr('2D')], ['dash', tr('Dashboard')]];
-    const tools = html`<${Seg} value=${st.view} options=${views} onChange=${(view) => setUi('depot', { view, placing: null, ...(view==='3d'?{no3d:false,retryLow:!!st.no3d}: {}) })} style="height:26px;width:230px" />`;
+    const enterWalk=()=>setUi('depot',{walk:true,view:'3d',placing:null,moving:false,selected:null,hover:null,catalog:null});
+    const exitWalk=()=>setUi('depot',{walk:false,view:'3d'});
+    const tools = walking?html`<${Btn} kind="ghost" icon="north" label=${tr('Return to overhead view')} onClick=${exitWalk}/>`:html`<span style="display:flex;align-items:center;gap:6px">${!st.no3d&&st.view==='3d'&&v.plan.layout&&html`<${Btn} kind="ghost" label=${tr('First-person view')} onClick=${enterWalk} />`}<${Seg} value=${st.view} options=${views} onChange=${(view) => setUi('depot', { view, walk:false, placing: null, ...(view==='3d'?{no3d:false,retryLow:!!st.no3d}: {}) })} style="height:26px;width:230px" /></span>`;
     const dash = st.view === 'dash' && v.dashboard;
     const moveTo = async (bay) => { if (!movingBus || !bay) return; const done = await actMore('depot_move_bus', { id: movingBus.id, module: bay.module, slot: bay.slot }); if(done?.ok) setUi('depot',{moving:false}); };
     body = html`
-      ${v.figures.map((f, k) => html`<div style=${box(k * (fw + 12), 0, fw, fh)}><${Figure} f=${f} small=${fw < 170} /></div>`)}
-      <${Section} title=${dash ? tr('The depot at a glance') : v.plan.title} tools=${tools} style=${box(0, fh + 12, leftW, Math.max(0, H - fh - 12))}>
-        ${movingBus && html`<div style="display:flex;align-items:center;gap:8px;height:34px"><span>${tr("Move bus")} ${movingBus.number}</span><select aria-label=${tr("Parking space")} style="flex:1;min-width:0" value="" onChange=${e=>{ const i=Number(e.currentTarget.value); const bay=v.plan.parking_bays[i]; if(bay) moveTo(bay); e.currentTarget.value=""; }}><option value="" disabled>${tr("Choose parking space")}</option>${v.plan.parking_bays.map((bay,i)=>html`<option value=${i} disabled=${v.plan.parked[i]?.id===movingBus.id || !!v.plan.parked[i]?.out}>${tr("Block")} ${Math.floor(i/v.plan.parking.per)+1} / ${bay.slot+1} — ${v.plan.parked[i]?.number || tr("Free")}</option>`)}</select>${!st.no3d && !dash && html`<${Btn} kind=${st.moving ? "primary" : "ghost"} icon="open_with" label=${tr(st.moving ? "Cancel" : "Move")} onClick=${()=>setUi("depot",{moving:!st.moving,placing:null})} />`}</div>`}
+      ${!walking&&v.figures.map((f, k) => html`<div style=${box(k * (fw + 12), 0, fw, fh)}><${Figure} f=${f} small=${fw < 170} /></div>`)}
+      <${Section} key="depot-viewport" title=${walking?tr('First-person view'):dash ? tr('The depot at a glance') : v.plan.title} tools=${tools} style=${box(0, walking?0:fh + 12, leftW, Math.max(0, H - fh - (walking?0:12)))}>
+        ${movingBus && html`<div style="display:flex;align-items:center;gap:8px;height:34px"><span>${tr("Move bus")} ${movingBus.number}</span>${movingBus.fire && html`<${Btn} kind="ghost" icon="build" label=${tr("Parts donor")} onClick=${()=>setCo({dialog:{kind:"vehicle",id:movingBus.id}})} />`}<select aria-label=${tr("Parking space")} style="flex:1;min-width:0" value="" onChange=${e=>{ const i=Number(e.currentTarget.value); const bay=v.plan.parking_bays[i]; if(bay) moveTo(bay); e.currentTarget.value=""; }}><option value="" disabled>${tr("Choose parking space")}</option>${v.plan.parking_bays.map((bay,i)=>html`<option value=${i} disabled=${v.plan.parked[i]?.id===movingBus.id || !!v.plan.parked[i]?.out || (bay.parts && !movingBus.fire)}>${tr("Block")} ${Math.floor(i/v.plan.parking.per)+1} / ${bay.slot+1} — ${v.plan.parked[i]?.number || tr("Free")}</option>`)}</select>${!st.no3d && !dash && html`<${Btn} kind=${st.moving ? "primary" : "ghost"} icon="open_with" label=${tr(st.moving ? "Cancel" : "Move")} onClick=${()=>setUi("depot",{moving:!st.moving,placing:null})} />`}</div>`}
         ${dash
           ? html`<${Dashboard} d=${v.dashboard} w=${pw} h=${ph} hover=${st.hover} />`
           : !st.no3d && ph >= 120 && v.plan.layout
-          ? html`<${Depot3D} p=${v.plan} retryLow=${st.retryLow} names=${names} w=${pw} h=${ph} selected=${st.selected} hover=${st.hover} onPick=${pick} onFail=${(reason) => setUi('depot', { no3d: true, view:'2d', placing: null, graphicsError:reason })} placing=${st.placing} onPlaced=${() => setUi('depot', { placing: null })} flat=${st.view === '2d'} moving=${!!movingBus && !!st.moving} onMove=${moveTo} onCancelMove=${()=>setUi("depot",{moving:false})} />`
+          ? html`<${Depot3D} p=${v.plan} retryLow=${st.retryLow} names=${names} w=${pw} h=${ph} selected=${st.selected} hover=${st.hover} onPick=${pick} onFail=${(reason) => setUi('depot', { no3d: true, view:'2d', walk:false, placing: null, graphicsError:reason })} placing=${walking?null:st.placing} onPlaced=${() => setUi('depot', { placing: null })} flat=${st.view === '2d'} moving=${!!movingBus && !!st.moving} onMove=${moveTo} onCancelMove=${()=>setUi("depot",{moving:false})} walk=${walking} onExitWalk=${exitWalk} />`
           : html`<${Plan} p=${v.plan} w=${pw} h=${ph} selected=${st.selected} />`}
       </${Section}>
-      <${Section} title=${v.build.title} style=${box(rx, 0, rw, bh)}><${Build} b=${v.build} land=${v.plan.layout?.land} look=${v.plan.look} place=${!st.no3d && !!v.plan.layout} placing=${st.placing} open=${st.open} /></${Section}>
-      <${Section} title=${v.workshop.title} style=${box(rx, bh + 12, rw, Math.max(0, H - bh - 12))}><${Workshop} ws=${v.workshop} selected=${st.selected} /></${Section}>`;
+      ${!walking&&html`<${Section} title=${v.build.title} style=${box(rx, 0, rw, bh)}><${Build} modules=${v.plan.layout?.modules || []} b=${v.build} land=${v.plan.layout?.land} look=${v.plan.look} place=${!st.no3d && !!v.plan.layout} placing=${st.placing} open=${st.open} catalog=${st.catalog} /></${Section}>
+      <${Section} title=${v.workshop.title} style=${box(rx, bh + 12, rw, Math.max(0, H - bh - 12))}><${Workshop} ws=${v.workshop} selected=${st.selected} /></${Section}>`}`;
   }
   return html`<div class="cm-page" ref=${ref}>${body}</div>`;
+}
+
+function ParkingEditor({ modules }) {
+  const blocks = modules.filter(m => m.area === 'parking' && !m.building).sort((a,b)=>a.y-b.y||a.x-b.x);
+  const [picked, setPicked] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const block = blocks.find(m=>m.id===picked) || blocks[0];
+  const z = draft?.module===block?.id ? draft : block?.zone;
+  if (!block || !z) return null;
+  const patch = p => setDraft({...z,...p,module:block.id});
+  return html`<details style="padding:12px;border-top:1px solid var(--hub-hairline)">
+    <summary style="cursor:pointer;font-weight:700">${tr("Advanced parking configuration")}</summary>
+    <div style="display:grid;gap:8px;margin-top:12px">
+      <label>${tr("Parking block")}<select class="co-field" style="width:100%" value=${block.id} onChange=${e=>{setPicked(Number(e.currentTarget.value));setDraft(null);}}>
+      ${blocks.map((m,i)=>html`<option value=${m.id}>${m.zone?.name || tr("Block")+' '+(i+1)}</option>`)}
+      </select></label>
+      <label>${tr("Parking name")}<input class="co-field" style="width:100%" maxlength="40" value=${z.name} onInput=${e=>patch({name:e.currentTarget.value})}/></label>
+      <label>${tr("Parking type")}<select class="co-field" style="width:100%" value=${z.diagonal?'diagonal':'straight'} onChange=${e=>patch({diagonal:e.currentTarget.value==='diagonal'})}><option value="straight">${tr("Straight parking")}</option><option value="diagonal">${tr("Diagonal parking")}</option></select></label>
+      <label>${tr("Parking use")}<select class="co-field" style="width:100%" value=${z.parts?'parts':'fleet'} onChange=${e=>patch({parts:e.currentTarget.value==='parts'})}><option value="fleet">${tr("Operational fleet")}</option><option value="parts">${tr("Parts donors only")}</option></select></label>
+      <label>${tr("Parking surface")}<select class="co-field" style="width:100%" value=${z.surface} onChange=${e=>patch({surface:e.currentTarget.value})}>${[['asphalt','Asphalt'],['concrete','Concrete'],['gravel','Gravel']].map(([k,l])=>html`<option value=${k}>${tr(l)}</option>`)}</select></label>
+      <${Btn} kind="primary" label=${tr("Save parking")} onClick=${async()=>{const r=await actMore("depot_configure_parking",z);if(r?.ok)setDraft(null);}} />
+    </div>
+  </details>`;
 }
 
 // --- the plan -----------------------------------------------------------------------------
@@ -112,13 +140,14 @@ function building(r, b, svg, words) {
 
 /** A bus seen from above: the company's colour, its roof's hatch, its number where there is
  * room; lifted when it is the one picked (`depot::bus_top`). */
-function busTop(r, bus, colour, lifted, pick) {
-  const rgb = rgbOf(colour);
+function busTop(r, bus, colour, lifted, pick, angle=0) {
+  const rgb = bus.fire ? [65+bus.fire%35,50+bus.fire%25,38+bus.fire%20] : rgbOf(colour);
   const fs = Math.min(11, Math.max(7, r.w * 0.42));
-  return html`<g class="cm-bus" onClick=${() => pick(bus.id)}><title>${bus.tip}</title>
+  return html`<g class="cm-bus" transform=${angle ? `rotate(${angle} ${r.x+r.w/2} ${r.y+r.h/2})` : undefined} onClick=${() => pick(bus.id)}><title>${bus.tip}</title>
     <rect x=${r.x - 2} y=${r.y - 2} width=${r.w + 4} height=${r.h + 4} fill="transparent" />
     ${lifted && rr(inset(r, -2), 4, 'var(--hub-text)')}
     ${rr(r, 3, `rgb(${rgb.join(',')})`)}
+    ${bus.fire && [0.2,0.45,0.7].map((t,i)=>rr({x:r.x+r.w*.1,y:r.y+r.h*(t+(bus.fire%7)*.01),w:r.w*.8,h:r.h*(.08+(bus.fire%(i+5))*.02)},2,"#292522"))}
     <rect x=${r.x + 2} y=${r.y + 3} width=${Math.max(0, r.w - 4)} height=${Math.max(2, r.h * 0.12)} fill="rgba(0,0,0,0.22)" />
     ${r.h >= 30 && r.w >= 14 && html`<text x=${r.x + r.w / 2} y=${r.y + r.h * 0.6} font-size=${fs / 1.303} font-weight="700" fill=${inkOn(rgb)} text-anchor="middle" dominant-baseline="middle">${bus.number}</text>`}
   </g>`;
@@ -197,6 +226,7 @@ function Plan({ p, w, h, selected }) {
   const bg = 14;
   const blockW = (park.w - bg * (cols - 1)) / cols;
   const blockH = Math.max(16, (park.h - (rows - 1) * 8) / rows);
+  const modules = (p.layout?.modules || []).filter(m=>m.area==="parking"&&!m.building).sort((a,b)=>a.y-b.y||a.x-b.x);
   const slotW = blockW / pk.per;
   let n = 0;
   for (let b = 0; b < blocks; b++) {
@@ -204,9 +234,12 @@ function Plan({ p, w, h, selected }) {
     const built = b < pk.built;
     const buildingNow = !built && b === pk.built && pk.building;
     if (built) {
+      const zone=modules[b]?.zone || {};
+      if(zone.parts || zone.surface==="concrete" || zone.surface==="gravel") svg.push(rr(br,2,zone.parts?"#493c2e":zone.surface==="concrete"?"#55585c":"#50493d"));
       for (let s = 0; s < pk.per; s++) {
         const sr = { x: br.x + s * slotW, y: br.y, w: slotW, h: br.h };
-        svg.push(rr({ x: sr.x, y: sr.y, w: 1, h: sr.h }, 0, faint(0.55)));
+        const slant=zone.diagonal?Math.min(slotW*.7,sr.h*.25):0;
+        svg.push(html`<line x1=${sr.x-slant/2} y1=${sr.y} x2=${sr.x+slant/2} y2=${sr.y+sr.h} stroke=${zone.parts?"#b99861":faint(0.55)} stroke-width="1"/>`);
         if (s + 1 === pk.per) svg.push(rr({ x: sr.x + sr.w - 1, y: sr.y, w: 1, h: sr.h }, 0, faint(0.55)));
         // (a charger at the head of every space it serves)
         if (n < pk.chargers) svg.push(html`<circle cx=${sr.x + sr.w / 2} cy=${sr.y + 3} r="2.2" fill=${`rgb(${OK})`} />`);
@@ -214,7 +247,7 @@ function Plan({ p, w, h, selected }) {
         if (bus && !bus.out) {
           const bw = Math.min(slotW * 0.66, 22);
           const bh = Math.min(sr.h - 10, bw * 3.6);
-          buses.push(busTop({ x: sr.x + sr.w / 2 - bw / 2, y: sr.y + 6, w: bw, h: bh }, bus, colour, selected === bus.id, pick));
+          buses.push(busTop({ x: sr.x + sr.w / 2 - bw / 2, y: sr.y + 6, w: bw, h: bh }, bus, colour, selected === bus.id, pick, zone.diagonal?-18:0));
         }
         n++;
       }
@@ -223,7 +256,7 @@ function Plan({ p, w, h, selected }) {
   // the buses the yard has no space for: in the street
   p.parked.slice(n).filter((bus) => bus && !bus.out).slice(0, 12).forEach((bus, k) => {
     const r = { x: street.x + 10 + k * 40, y: street.y + 7, w: 34, h: street.h - 14 };
-    const rgb = rgbOf(colour);
+    const rgb = bus.fire ? [65+bus.fire%35,50+bus.fire%25,38+bus.fire%20] : rgbOf(colour);
     buses.push(html`<g class="cm-bus" onClick=${() => pick(bus.id)}><title>${bus.tip}</title>${rr(inset(r, -1.5), 3, `rgb(${WARN})`)}${rr(r, 3, `rgb(${rgb.join(',')})`)}</g>`);
   });
   return html`<div class="cm-plan" style=${`width:${w}px;height:${h}px`}>
@@ -289,7 +322,7 @@ const FINISHES = [
   ['plaster', 'Plaster'],
 ];
 
-function Build({ b, land, look, place, placing, open }) {
+function Build({ b, land, look, place, placing, open, modules, catalog }) {
   const [ref, size] = useListSize();
   const W = Math.max(0, size.w - 10);
   // (more land, beside the areas: bought at once; the look, last)
@@ -299,7 +332,11 @@ function Build({ b, land, look, place, placing, open }) {
     if (a.buyLand) return actMore('depot_land');
     // (a module more is put down where the player wants it, in the yard; without it on its
     // first free spot)
-    if (a.place && place && !a.locked) return setUi('depot', { placing: placing?.area === a.key && !placing.move ? null : { area: a.key }, selected: null });
+    if (a.place && customArea(a.key) && !a.locked) {
+      setUi('depot', {catalog:{area:a.key},placing:null,moving:false,selected:null});
+      document.querySelector('.dp-catalog')?.scrollIntoView({block:'start'});
+      return;
+    }
     return actMore('depot_build', { area: a.key });
   };
   const toggle = (key) => setUi('depot', { open: open === key ? null : key });
@@ -385,6 +422,8 @@ function Build({ b, land, look, place, placing, open }) {
     }
   });
   return html`<div class="co-scroll cm-list" ref=${ref}>
+    <${DepotCatalog} rows=${b.rows} modules=${modules} look=${look} place=${place} catalog=${catalog} />
+    <${ParkingEditor} modules=${modules} />
     <div style=${`position:relative;height:${y}px`}>${size.w > 0 && items}</div>
   </div>`;
 }

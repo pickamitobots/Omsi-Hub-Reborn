@@ -336,6 +336,9 @@ fn main() {
                 tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into())).title("Omsi-Hub-Reborn").inner_size(1280.0, 820.0).min_inner_size(1024.0, 680.0).center();
             if selftest {
                 w = w.initialization_script("window.__OMSIHUB_SELFTEST__ = true;");
+                if std::env::var(SELFTEST_ENV).as_deref() == Ok("fire") {
+                    w = w.initialization_script("window.__OMSIHUB_SELFTEST_FIRE__ = true;");
+                }
                 // (the first-run setup tried on fake folders: `fixtures/` of the repository)
                 if let Some(dir) = std::env::var_os(FIXTURES_ENV).map(std::path::PathBuf::from) {
                     let path = |n: &str| dir.join(n).to_string_lossy().into_owned();

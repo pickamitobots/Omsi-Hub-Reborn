@@ -13,9 +13,9 @@ import { Mesh } from './mesh.js';
 export const PART = { body: 0, joint: 1, ring: 2, light: 3 };
 /** Floats an instance: x, z, heading, length; r, g, b, state; height, articulated, its own
  * model shown. */
-export const INSTANCE = 11;
+export const INSTANCE = 12;
 /** Floats an instance of a bus's own model: x, z, heading, state. */
-export const SKINNED = 4;
+export const SKINNED = 5;
 /** An instance's state: as it is, picked, under the pointer, waiting (in the street, or for a
  * bay). */
 export const STATE = { none: 0, picked: 1, hover: 2, warn: 3 };
@@ -65,7 +65,7 @@ const stateOf = (b, picked, hover) => (b.id === picked ? STATE.picked : b.id ===
 export function instances(buses, colour, { picked, hover, own = () => false }) {
   const out = new Float32Array(buses.length * INSTANCE);
   buses.forEach((b, k) => {
-    out.set([b.x, b.z, b.heading, b.len, colour[0], colour[1], colour[2], stateOf(b, picked, hover), b.height, b.articulated ? 1 : 0, own(b) ? 1 : 0], k * INSTANCE);
+    out.set([b.x, b.z, b.heading, b.len, colour[0], colour[1], colour[2], stateOf(b, picked, hover), b.height, b.articulated ? 1 : 0, own(b) ? 1 : 0, b.fire || 0], k * INSTANCE);
   });
   return out;
 }
@@ -78,7 +78,7 @@ export function skinned(buses, keyOf, { picked, hover }) {
     const key = keyOf(b);
     if (!key) continue;
     if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(b.x, b.z, b.heading, stateOf(b, picked, hover));
+    groups.get(key).push(b.x, b.z, b.heading, stateOf(b, picked, hover), b.fire || 0);
   }
   return new Map([...groups].map(([k, v]) => [k, new Float32Array(v)]));
 }

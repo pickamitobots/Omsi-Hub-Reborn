@@ -481,6 +481,8 @@ pub struct Vehicle {
     /// `market::set_number`).
     #[serde(default)]
     pub number_auto: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fire_damage: Option<super::fire::Damage>,
 }
 
 fn seventy_five() -> f64 {

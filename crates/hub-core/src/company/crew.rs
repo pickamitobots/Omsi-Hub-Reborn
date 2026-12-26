@@ -366,7 +366,7 @@ pub const DEFECT_LOGGED: &str = "Bus %{bus}: %{defect} reported to the workshop"
 /// the first report. Its number.
 pub fn report_defect(c: &mut Company, vehicle: u32, kind: DefectKind, text: &str, by: &str, fault: bool) -> Result<u32, &'static str> {
     let today = c.date.clone();
-    let Some(v) = c.vehicle(vehicle).filter(|v| v.held_on(&today)) else { return Err("This bus is not in the fleet.") };
+    let Some(v) = c.vehicle(vehicle).filter(|v| v.held_on(&today) && v.fire_damage.is_none()) else { return Err("This bus is not in the fleet.") };
     let number = v.number.clone();
     if let Some(d) = c.crew.defects.iter().find(|d| d.vehicle == vehicle && d.kind == kind && d.date == today) {
         return Ok(d.id);

@@ -25,6 +25,7 @@ import { STRIDE } from './mesh.js';
 import { INSTANCE, SKINNED } from './bus.js';
 import { FIGURE, PERSON } from './people.js';
 import { MAT, MATERIALS, WINDOWS } from './palette.js';
+import { walkMatrices } from './walk.js';
 
 /** The textures' picture: square layers one under the other. */
 const DETAIL = new URL('../../../img/depot/detail.jpg', import.meta.url).href;
@@ -159,6 +160,22 @@ void main() {
   o = vec4(vec3(mix(1.0, t, vCol.z * uStrength[k] * edge)), 1.0);
 }`;
 
+// Model-space soot and ash (per-instance seed); original geometry and atlas stay intact.
+const BURN_FS = `
+float fireHash(vec3 p) {
+  return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+}
+vec3 burnt(vec3 base, vec3 p, float seed) {
+  if(seed < .5) return base;
+  float zone = sin(p.z * (0.5 + mod(seed, 7.0) * .09) + seed * .043)
+    + .5 * sin(p.x*3.4 + p.y*2.7 + seed*.17);
+  float flecks = fireHash(floor(p*22.0) + mod(seed,251.0));
+  float ash = smoothstep(.3,1.15,zone + flecks*.48);
+  vec3 carbon = mix(vec3(.045,.037,.031),vec3(.31,.28,.24),ash);
+  return mix(carbon, base*.45, smoothstep(-1.1,-.5,zone)*.45) * (.8+.4*flecks);
+}
+`;
+
 const BUS_VS = `#version 300 es
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNrm;
@@ -167,12 +184,13 @@ layout(location=3) in float aPaint;
 layout(location=4) in float aPart;
 layout(location=5) in vec4 aI0;
 layout(location=6) in vec4 aI1;
-layout(location=7) in vec3 aI2;
+layout(location=7) in vec4 aI2;
 uniform mat4 uVP, uLight;
 uniform float uShadowPass;
 out vec3 vCol, vNrm;
 out vec4 vSh;
-flat out float vPart, vState;
+flat out float vPart, vState, vFire;
+out vec3 vLocal;
 void main() {
   float state = aI1.w;
   bool ring = aPart > 1.5 && aPart < 2.5;
@@ -184,7 +202,7 @@ void main() {
   vec3 w = vec3(aI0.x + c * l.x + s * l.y, p.y, aI0.y - s * l.x + c * l.y);
   vNrm = vec3(c * aNrm.x + s * aNrm.z, aNrm.y, -s * aNrm.x + c * aNrm.z);
   vCol = mix(aCol, aI1.rgb, aPaint);
-  vPart = aPart; vState = state;
+  vPart = aPart; vState = state; vFire = aI2.w; vLocal = vec3(l.x,p.y,l.y);
   vSh = uLight * vec4(w, 1.0);
   gl_Position = hide ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(w, 1.0);
 }`;
@@ -195,14 +213,16 @@ ${LIGHT_FS}
 uniform vec3 uAccent, uWarn;
 in vec3 vCol, vNrm;
 in vec4 vSh;
-flat in float vPart, vState;
+flat in float vPart, vState, vFire;
+in vec3 vLocal;
+${BURN_FS}
 out vec4 o;
 void main() {
   if (vPart > 1.5 && vPart < 2.5) {
     o = vec4(vState > 2.5 ? uWarn : vState > 1.5 ? mix(uAccent, vec3(1.0), 0.45) : uAccent, 1.0);
     return;
   }
-  vec3 c = lit(vCol, normalize(vNrm), vSh, vPart > 2.5 ? 1.0 : 0.0);
+  vec3 c = lit(burnt(vCol,vLocal,vFire), normalize(vNrm), vSh, vPart > 2.5 && vFire < .5 ? 1.0 : 0.0);
   if (vState > 0.5 && vState < 2.5) c = mix(c, vec3(1.0), vState > 1.5 ? 0.12 : 0.2);
   o = vec4(c, 1.0);
 }`;
@@ -212,17 +232,19 @@ layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNrm;
 layout(location=2) in vec2 aUv;
 layout(location=3) in vec4 aI;
+layout(location=4) in float aFire;
 uniform mat4 uVP, uLight;
 out vec3 vNrm;
 out vec2 vUv;
 out vec4 vSh;
-flat out float vState;
+flat out float vState, vFire;
+out vec3 vLocal;
 void main() {
   float c = cos(aI.z), s = sin(aI.z);
   vec3 w = vec3(aI.x + c * aPos.x + s * aPos.z, aPos.y, aI.y - s * aPos.x + c * aPos.z);
   vNrm = vec3(c * aNrm.x + s * aNrm.z, aNrm.y, -s * aNrm.x + c * aNrm.z);
   vUv = aUv;
-  vState = aI.w;
+  vState = aI.w; vFire = aFire; vLocal = aPos;
   vSh = uLight * vec4(w, 1.0);
   gl_Position = uVP * vec4(w, 1.0);
 }`;
@@ -234,10 +256,12 @@ uniform sampler2D uTex;
 in vec3 vNrm;
 in vec2 vUv;
 in vec4 vSh;
-flat in float vState;
+flat in float vState, vFire;
+in vec3 vLocal;
+${BURN_FS}
 out vec4 o;
 void main() {
-  vec3 c = lit(texture(uTex, vUv).rgb, normalize(vNrm), vSh, 0.0);
+  vec3 c = lit(burnt(texture(uTex, vUv).rgb,vLocal,vFire), normalize(vNrm), vSh, 0.0);
   if (vState > 0.5 && vState < 2.5) c = mix(c, vec3(1.0), vState > 1.5 ? 0.12 : 0.2);
   o = vec4(c, 1.0);
 }`;
@@ -573,7 +597,7 @@ export class DepotRenderer {
     for (const [loc, size, off] of [
       [5, 4, 0],
       [6, 4, 16],
-      [7, 3, 32],
+      [7, 4, 32],
     ]) {
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, size, gl.FLOAT, false, b, off);
@@ -618,6 +642,9 @@ export class DepotRenderer {
     gl.enableVertexAttribArray(3);
     gl.vertexAttribPointer(3, 4, gl.FLOAT, false, SKINNED * 4, 0);
     gl.vertexAttribDivisor(3, 1);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 1, gl.FLOAT, false, SKINNED * 4, 16);
+    gl.vertexAttribDivisor(4, 1);
     gl.bindVertexArray(null);
     this.skins.set(key, { vao, buf, count: model.verts.length / 8, tex: this.texture(image, this.level.atlas), inst, instances: 0 });
     const error=gl.getError();if(error!==gl.NO_ERROR){this.fail("GPU upload error "+error);return false;}
@@ -840,6 +867,12 @@ export class DepotRenderer {
     this.invalidate();
   }
 
+  /** The pedestrian camera is independent of the saved aerial camera. */
+  setWalk(pose) {
+    this.walk=pose?{...pose}:null;
+    this.invalidate();
+  }
+
   /** The camera's eye, target and matrices now. */
   matrices() {
     const b = this.bounds || { x0: -50, x1: 50, z0: -50, z1: 50 };
@@ -847,6 +880,7 @@ export class DepotRenderer {
     const cz = (b.z0 + b.z1) / 2;
     const R = Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2;
     const aspect = this.size.w / Math.max(1, this.size.h);
+    if(this.walk){const w=this.world||b;return walkMatrices(this.walk,aspect,Math.hypot(w.x1-w.x0,w.z1-w.z0)+80);}
     const half = Math.min(FOV / 2, Math.atan(Math.tan(FOV / 2) * aspect));
     const fit = (R / Math.sin(half)) * 0.8;
     const c = this.cam;
@@ -938,7 +972,8 @@ export class DepotRenderer {
     const { vp } = this.matrices();
     this.drawnVP=vp;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.clearColor(0, 0, 0, 0);
+    if(this.walk)gl.clearColor(...(pal.dark?[.11,.16,.25,1]:[.60,.76,.9,1]));
+    else gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.activeTexture(gl.TEXTURE0);

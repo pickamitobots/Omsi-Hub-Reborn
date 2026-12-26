@@ -52,6 +52,7 @@ pub mod economy;
 pub mod econ_uk;
 pub mod fares;
 pub mod finance;
+pub mod fire;
 pub mod holidays;
 pub mod inbox;
 pub mod lateness;
@@ -312,7 +313,7 @@ pub fn alerts(c: &Company, plan: Option<&day::Plan>) -> Vec<Alert> {
         out.push(Alert::LowCash);
     }
     // (a bus with a job waiting for the workshop is seen to already)
-    let due = c.fleet.iter().filter(|v| v.km >= v.next_service_km - 1_000.0 && !v.in_workshop(&c.date) && c.site.job_of(v.id).is_none()).count();
+    let due = c.fleet.iter().filter(|v| v.fire_damage.is_none() && v.km >= v.next_service_km - 1_000.0 && !v.in_workshop(&c.date) && c.site.job_of(v.id).is_none()).count();
     if due > 0 {
         out.push(Alert::ServiceDue(due));
     }

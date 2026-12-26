@@ -91,7 +91,7 @@ resolve = function(f)
           local key = tk .. "|" .. tostring(math.floor(row.ai_trip))
           plan[key] = { key = key, tour_key = tk, line = row.ai_line, tour = row.ai_tour,
             number = row.ai_trip, departure = row.departure, delay = tonumber(row.delay) or 0 }
-          translations[key] = { row.line, row.tour, row.source_trip }
+          translations[key] = { row.line, row.tour, row.source_trip, row.vehicle_id }
           by_departure[norm(row.ai_tour) .. "|" .. tostring(math.floor(row.departure + 0.5))] = key
         else
           log_once("binding:" .. k, "Roster changed: restart the duty to apply the new vehicle assignment for " .. row.line .. "/" .. row.tour)
@@ -122,7 +122,7 @@ function M.translate(line, tour, trip, departure)
   if not exact then return line, tour, trip end
   local key = type(departure) == "number" and by_departure[norm(tour) .. "|" .. tostring(math.floor(departure + 0.5))]
   local row = key and translations[key]
-  if row then return row[1], row[2], row[3] end
+  if row then return row[1], row[2], row[3], row[4] end
   return nil
 end
 
@@ -172,6 +172,15 @@ function M.tick(seconds, is_company)
   -- Prefer the bus already spawned by this module when both it and the stock scheduler
   -- produce the same trip. Never remove road cars, or unrelated vehicles from traffic.list.
   local removed = 0
+  -- The company owns incident state. In the official API there is no fire/particle
+  -- control; identify the exact withdrawn trip, take its bus off the road and
+  -- notify the driver. Never touch a vehicle just because its fleet number matches.
+  local burned = {}
+  for _, row in ipairs(type(f.fire_trips) == "table" and f.fire_trips or {}) do
+    if type(row.ai_tour) == "string" and row.ai_tour ~= "" and type(row.departure) == "number" and type(row.vehicle_id) == "number" then
+      burned[norm(row.ai_tour) .. "|" .. tostring(math.floor(row.departure + 0.5))] = row
+    end
+  end
   for _, b in ipairs(buses) do
     if type(b) == "table" and b.id ~= nil then
       local k = bus_trip(b, plan)
@@ -184,8 +193,16 @@ function M.tick(seconds, is_company)
   for _, b in ipairs(buses) do
     if type(b) == "table" and b.id ~= nil then
       local k = bus_trip(b, plan)
-      if ((k and present[k] ~= b.id) or (not k and complete)) and removed < (exact and 1 or 4) then
+      local incident = exact and type(b.departure) == "number" and burned[norm(b.tour) .. "|" .. tostring(math.floor(b.departure + 0.5))]
+      if (incident or (k and present[k] ~= b.id) or (not k and complete)) and removed < (exact and 1 or 4) then
         local id = b.id
+        if incident then
+          local key = "fire:" .. tostring(incident.vehicle_id)
+          if not reported[key] then
+            log_once(key, "Company bus " .. tostring(incident.number or "") .. " withdrawn after fire")
+            if omsi.ui then safe(omsi.ui.toast, tostring(incident.fire_notice or ("Bus " .. tostring(incident.number or "") .. " withdrawn after fire.")), {icon="warning", color="#FF5F57", seconds=10}) end
+          end
+        end
         if exact and omsi.after then omsi.after(0, function() safe(omsi.traffic.remove, id) end)
         else safe(omsi.traffic.remove, id) end
         removed = removed + 1

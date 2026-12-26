@@ -493,7 +493,7 @@ fn repair(c: &mut Company, date: &str, number: &str, until: &str, cost: Cents, h
     if cost <= 0 {
         return None;
     }
-    let v = c.fleet.iter().find(|v| v.number == number && v.held_on(date))?.clone();
+    let v = c.fleet.iter().find(|v| v.number == number && v.held_on(date) && v.fire_damage.is_none())?.clone();
     let part = breakdown_part(c, &v, date, cost);
     let days = repair_days(c, part, dates::between(date, until).max(1), hours);
     let room = cost * 9 / 10;

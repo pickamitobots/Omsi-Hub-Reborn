@@ -13,7 +13,8 @@
 //! the player's own has none (`drive::start` takes it away), and the game runs the map's whole
 //! timetable as ever. The player's own block is not in it: the player drives it.
 //!
-//! Nothing is booked here: the list changes nothing of the company.
+//! In an external exact-fleet session, observed AI mileage can also trigger the same rare,
+//! deterministic fire roll as the day's simulation. The company is the authority for damage.
 
 use super::{with, Session};
 use crate::launcher as core;
@@ -56,6 +57,69 @@ pub(crate) fn take_pending() -> Option<Fleet> {
 fn state() -> &'static Mutex<State> {
     static S: Mutex<State> = Mutex::new(State { last: None, model: None });
     &S
+}
+
+#[derive(Default)]
+struct FireMileage {
+    session: Option<(u64, String, String)>,
+    clock: f64,
+    at: f64,
+    positions: HashMap<u32, (i64, f64, f64)>,
+    km: HashMap<u32, f64>,
+}
+
+impl FireMileage {
+    fn sample(&mut self, issued: u64, was: &Fleet, traffic: &bridge::Traffic, now: f64) -> Vec<(u32, f64)> {
+        if !was.exact || traffic.issued != Some(issued) || !traffic.at.is_finite() || !(0.0..=15.0).contains(&(now - traffic.at)) { return vec![]; }
+        let map = |p: &str| p.replace('\\', "/").to_lowercase();
+        let (a, b) = (map(&traffic.map), map(&was.map));
+        if a.is_empty() || b.is_empty() || !(a == b || a.ends_with(&format!("/{b}")) || b.ends_with(&format!("/{a}"))) { return vec![]; }
+        let Some(clock) = traffic.clock.filter(|c| c.is_finite()) else { return vec![] };
+        let session = (issued, was.company.clone(), was.date.clone());
+        if self.session.as_ref() != Some(&session) { *self = Self { session: Some(session), ..Default::default() }; }
+        if traffic.at <= self.at { return vec![]; }
+        let dt = clock - self.clock;
+        let continuous = self.at > 0.0 && traffic.at - self.at <= 25.0 && dt > 0.0 && dt <= 120.0;
+        let mut positions = HashMap::new();
+        let mut out = vec![];
+        for bus in &traffic.buses {
+            let (Some(id), Some(game_id), Some(trip)) = (bus.vehicle_id, bus.id, bus.trip) else { continue };
+            if !bus.x.is_finite() || !bus.y.is_finite() || positions.contains_key(&id) { continue; }
+            if !was.trips.iter().any(|t| t.vehicle_id == Some(id) && t.source_trip.map(f64::from) == Some(trip) && same(&t.line, &bus.line) && same(&t.tour, &bus.tour)) { continue; }
+            positions.insert(id, (game_id, bus.x, bus.y));
+            if !continuous { continue; }
+            if let Some(&(old_id, x, y)) = self.positions.get(&id) {
+                let metres = (bus.x - x).hypot(bus.y - y);
+                if game_id == old_id && metres > 0.0 && metres <= dt * 45.0 {
+                    let km = self.km.entry(id).or_default();
+                    *km += metres / 1000.0;
+                    out.push((id, *km));
+                }
+            }
+        }
+        self.positions = positions;
+        self.at = traffic.at;
+        self.clock = clock;
+        out
+    }
+}
+
+fn live_mileage() -> &'static Mutex<FireMileage> {
+    static M: std::sync::OnceLock<Mutex<FireMileage>> = std::sync::OnceLock::new();
+    M.get_or_init(|| Mutex::new(FireMileage::default()))
+}
+
+fn withdraw_fires(f: &mut Fleet, was: &Fleet, c: &Company) {
+    if !was.exact { return; }
+    f.fire_trips = was.fire_trips.clone();
+    for t in &was.trips {
+        if t.ai_trip.is_some() && t.vehicle_id.and_then(|id| c.vehicle(id)).is_some_and(|v| v.fire_damage.is_some()) && !f.fire_trips.iter().any(|old| old.ai_tour == t.ai_tour && old.ai_trip == t.ai_trip) {
+            let mut t = t.clone();
+            t.fire_notice = super::words::trf("Bus %{bus} withdrawn after fire.", &[("bus", &t.number)]);
+            f.fire_trips.push(t);
+        }
+    }
+    f.trips.retain(|t| !t.vehicle_id.is_some_and(|id| c.vehicle(id).is_some_and(|v| v.fire_damage.is_some()) || f.fire_trips.iter().any(|p| p.vehicle_id == Some(id))));
 }
 
 fn real_now() -> f64 {
@@ -112,6 +176,7 @@ pub fn trips_of(plan: &Plan, lines: &[core::LineInfo], model: &Model, skip: Opti
 }
 
 fn vehicle_details(c: &Company, mut trips: Vec<FleetTrip>) -> Vec<FleetTrip> {
+    trips.retain(|t| t.vehicle_id.and_then(|id| c.vehicle(id)).is_some_and(|v| v.fire_damage.is_none()));
     for t in &mut trips {
         if let Some(v) = t.vehicle_id.and_then(|id| c.vehicle(id)) {
             t.bus = v.bus.clone();
@@ -140,7 +205,7 @@ fn today(s: &Session, model: &mut Kept, skip: Option<(&str, &str)>, keep: bool) 
     let c = s.company.as_ref()?;
     let (plan, lines) = (s.plan.as_ref()?, s.map_lines()?);
     let trips = vehicle_details(c, trips_of(plan, lines, model_of(s, c, plan, model), skip, keep));
-    Some(Fleet { at: real_now(), company: c.id.clone(), map: c.map.clone(), date: c.date.clone(), trips, exact: false })
+    Some(Fleet { at: real_now(), company: c.id.clone(), map: c.map.clone(), date: c.date.clone(), trips, exact: false, ..Default::default() })
 }
 
 /// The company's buses for the game of a company's duty about to start (`date` the duty's day,
@@ -179,7 +244,7 @@ fn later(s: &mut Session, date: &str, skip: (&str, &str), keep: bool) -> Option<
     let c = s.company.as_ref()?;
     let lines = super::lines_of(s, date)?;
     let trips = vehicle_details(c, trips_of(&dp.to_plan(), &lines, &Vec::new(), Some(skip), keep));
-    Some(Fleet { at: real_now(), company: c.id.clone(), map: c.map.clone(), date: date.to_string(), trips, exact: false })
+    Some(Fleet { at: real_now(), company: c.id.clone(), map: c.map.clone(), date: date.to_string(), trips, exact: false, ..Default::default() })
 }
 
 /// The bridge's loop while the game runs (`drive::look`): the company's buses of today worked
@@ -200,13 +265,24 @@ pub fn refresh() {
     // (only the list this drive was given: a later day's stays as it is)
     let was = link.as_ref().and_then(|(dir, _)| bridge::read_fleet(dir));
     let fleet = match (&link, &was) {
-        (Some((_, a)), Some(was)) => with(|s| {
+        (Some((dir, a)), Some(was)) => with(|s| {
             let c = s.company.as_ref()?;
             (c.id == was.company && c.id == a.company_id && c.date == was.date).then_some(())?;
-            today(s, &mut model, Some((&a.line, &a.tour)), a.take_over).map(|mut f| {
-                crate::fleet_overlay::keep_bindings(&mut f, was);
-                f
-            })
+            let mut f = today(s, &mut model, Some((&a.line, &a.tour)), a.take_over).unwrap_or_else(|| was.clone());
+            crate::fleet_overlay::keep_bindings(&mut f, was);
+            if was.exact && bridge::reborn_fleet_session_active(dir, &was.company, a.issued, real_now()) {
+                if let Some(traffic) = bridge::read_traffic(dir) {
+                    let km = live_mileage().lock().unwrap_or_else(|e| e.into_inner()).sample(a.issued, was, &traffic, real_now());
+                    let c = s.company.as_mut()?;
+                    let date = c.date.clone();
+                    let fires: Vec<_> = km.into_iter().filter(|(id, km)| c.vehicle(*id).is_some_and(|v| hub_core::company::fire::roll(&c.id, &date, v, *km))).map(|(id, _)| id).collect();
+                    let mut changed = false;
+                    for id in fires { changed |= hub_core::company::fire::burn(c, id, &date); }
+                    if changed { super::changed(s); }
+                }
+            }
+            withdraw_fires(&mut f, was, s.company.as_ref()?);
+            Some(f)
         }),
         _ => None,
     };
@@ -225,6 +301,24 @@ mod tests {
     use hub_core::company::lateness::Timed;
     use hub_core::company::network::{PlannedTrip, TourOfDay};
     use hub_core::timetable::{TourInfo, TripInfo};
+
+    #[test]
+    fn live_fire_mileage_only_counts_continuous_exact_ai_bindings() {
+        let mut m = FireMileage::default();
+        let f = Fleet { company: "c".into(), map: "maps/Test/global.cfg".into(), date: "2026-12-26".into(), exact: true,
+            trips: vec![FleetTrip { line: "5".into(), tour: "1".into(), vehicle_id: Some(12), source_trip: Some(3), ..Default::default() }], ..Default::default() };
+        let mut t = bridge::Traffic { at: 100.0, clock: Some(400.0), issued: Some(42), map: f.map.clone(), buses: vec![bridge::GameBus { id: Some(9), vehicle_id: Some(12), line: "5".into(), tour: "1".into(), trip: Some(3.0), x: 100.0, y: 200.0, ..Default::default() }], ..Default::default() };
+        assert!(m.sample(42, &f, &t, 100.0).is_empty());
+        t.at = 110.0; t.clock = Some(410.0); t.buses[0].x += 200.0;
+        assert_eq!(m.sample(42, &f, &t, 110.0), vec![(12, 0.2)]);
+        assert!(m.sample(42, &f, &t, 111.0).is_empty());
+        t.at = 120.0; t.clock = Some(420.0); t.buses[0].x += 10000.0;
+        assert!(m.sample(42, &f, &t, 120.0).is_empty());
+        t.at = 130.0; t.clock = Some(430.0); t.buses[0].x += 50.0; t.buses[0].vehicle_id = Some(13);
+        assert!(m.sample(42, &f, &t, 130.0).is_empty());
+        t.buses[0].vehicle_id = Some(12); t.issued = Some(41);
+        assert!(m.sample(42, &f, &t, 130.0).is_empty());
+    }
 
     fn trip(name: &str, dep: i32, origin: &str) -> PlannedTrip {
         PlannedTrip { name: name.into(), dep, arr: dep + 20, origin: origin.into(), ..Default::default() }

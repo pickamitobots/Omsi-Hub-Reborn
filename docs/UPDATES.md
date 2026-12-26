@@ -1,4 +1,4 @@
-# Reborn updates (development 1.0.1)
+# Reborn updates (1.0.1)
 
 The only repository used by Reborn is [pickamitobots/Omsi-Hub-Reborn](https://github.com/pickamitobots/Omsi-Hub-Reborn). The launcher checks its GitHub Releases API without a login. Company saves and settings remain local.
 
@@ -12,7 +12,7 @@ Version 1.0.0 already uses this repository to discover higher normal releases. D
 - The in-app installer asks for that specific release's `latest.json`, checks that the manifest offers exactly the expected version, then lets Tauri verify the package's signature before installation.
 - Automatic installation is possible for Windows x64 (NSIS) and Linux x64 (AppImage). DEB/RPM installations use the manual release page instead. macOS is not part of the Reborn package matrix.
 - A release that has no manifest or platform signature is only offered for manual download. The user can disable checks or unattended installation in Settings. Updates are not initiated while a game runs.
-- The development workflow on `reborn/1.0.1-dev` only uploads Actions artifacts. It has read-only repository contents permission, never publishes or changes release tags. The test manifest URLs refer to future release assets, not an available update.
+- The workflow on `reborn/1.0.1-dev` uploads Actions artifacts by default. Only an explicit `publish` dispatch can publish, after both platform builds succeed. The separate publication job has repository contents write permission. The signed test workflow never publishes; its test manifest URLs refer to future release assets, not an available update.
 
 ## One-time setup before publishing a signed build
 

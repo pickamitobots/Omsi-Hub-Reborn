@@ -1,4 +1,4 @@
-# Development builds only: no release upload, tag changes, or publication.
+# Build artifacts by default. Publish only after explicit dispatch and both platforms pass.
 name: Release
 
 on:
@@ -6,6 +6,10 @@ on:
     inputs:
       signed_test:
         description: "Build signed update artifacts for testing (requires Reborn public key and signing secrets)"
+        type: boolean
+        default: false
+      publish:
+        description: "Publish Reborn 1.0.1 publicly after both Windows and Linux builds succeed"
         type: boolean
         default: false
 
@@ -47,7 +51,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev build-essential rpm
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev build-essential rpm lua5.4
 
       - name: Set up locked Rust toolchain
         uses: dtolnay/rust-toolchain@master
@@ -71,9 +75,16 @@ jobs:
           git ls-remote https://github.com/Luc-nbr/openOMSI.git HEAD
           cargo fetch --locked --target "${{ matrix.target }}"
           cargo test --locked -p hub-locales
-          node --test tools/branding.test.mjs tools/depot-pointer.test.mjs tools/stage-reborn-windows.test.mjs tools/update-manifest.test.mjs
+          node --test tools/branding.test.mjs tools/depot-pointer.test.mjs tools/depot-fire.test.mjs tools/depot-walk.test.mjs tools/stage-reborn-windows.test.mjs tools/update-manifest.test.mjs
           cargo test --locked -p hub-api --lib update::tests
+          cargo test --locked -p hub-api --lib company::fleetgame::tests
+          cargo test --locked -p hub-core --lib company::fire::tests
+          cargo test --locked -p hub-core --lib company::yard::tests
           node --check ui/js/selftest.js
+
+      - name: External fleet plugin regression tests
+        if: runner.os == 'Linux'
+        run: lua5.4 plugin/harness/reborn_fleet_test.lua
 
       - name: Build native launcher and platform packages (unsigned)
         if: ${{ !inputs.signed_test }}
@@ -145,3 +156,47 @@ jobs:
           path: release-assets/latest.json
           if-no-files-found: error
           retention-days: 7
+
+  publish:
+    name: Publish verified Windows and Linux packages
+    needs: build
+    if: inputs.publish && !inputs.signed_test && github.repository == 'pickamitobots/Omsi-Hub-Reborn' && github.ref == 'refs/heads/reborn/1.0.1-dev'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: reborn-x86_64-*
+          merge-multiple: true
+          path: release-assets
+      - name: Verify and publish the exact source build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="reborn-v${VERSION}"
+          for file in Omsi-Hub-Reborn.exe "Omsi-Hub-Reborn-${VERSION}-windows-x64-setup.exe" "Omsi-Hub-Reborn-${VERSION}-windows-x64.zip" "Omsi-Hub-Reborn-${VERSION}-linux-x64.AppImage" "Omsi-Hub-Reborn-${VERSION}-linux-x64.deb" "Omsi-Hub-Reborn-${VERSION}-linux-x64.rpm"; do
+            test -s "release-assets/$file"
+          done
+          test "$(find release-assets -maxdepth 1 -type f | wc -l)" -eq 6
+          cp LICENSE release-assets/LICENSE.txt
+          cp THIRD_PARTY_NOTICES.md release-assets/THIRD_PARTY_NOTICES.md
+          printf '%s\n' "$GITHUB_SHA" > release-assets/BUILD-COMMIT.txt
+          (cd release-assets && sha256sum -- * > SHA256SUMS.txt)
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Refusing to overwrite an existing release.' >&2
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$tag" >/dev/null; then
+            echo 'Refusing to reuse an existing tag.' >&2
+            exit 1
+          else
+            test "$?" -eq 2
+          fi
+          gh release create "$tag" release-assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Omsi-Hub-Reborn ${VERSION}" --notes-file docs/RELEASE-1.0.1.md --draft
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest

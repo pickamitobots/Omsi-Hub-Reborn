@@ -38,7 +38,7 @@ const DRAWN = {
 };
 
 export const CHECKS = [
-  ['depot: WebGL draws classic atlas models', async () => {
+  ['depot: WebGL draws classic atlas models and stable varied fire damage', async () => {
     if (!inApp) return;
     const [{DepotRenderer,VIEW},{LEVELS},{Mesh},{palette}] = await Promise.all([
       import('./company/depot3d/renderer.js'),import('./company/depot3d/quality.js'),
@@ -64,14 +64,180 @@ export const CHECKS = [
       const ctx=atlas.getContext('2d');ctx.fillStyle='#ff2020';ctx.fillRect(0,0,2,2);
       const classicVerts=new Float32Array([-1.2,3,-6,0,1,0,0,0,-1.2,3,6,0,1,0,0,1,1.2,3,6,0,1,0,1,1,-1.2,3,-6,0,1,0,0,0,1.2,3,6,0,1,0,1,1,1.2,3,-6,0,1,0,1,0]);
       check(view.setSkin('classic',{verts:classicVerts},atlas),'classic model was not uploaded');
-      view.setSkinned(new Map([['classic',new Float32Array([0,0,0,0])]]),true);
+      view.setSkinned(new Map([['classic',new Float32Array([0,0,0,0,0])]]),true);
       view.frame();gl.finish();check(gl.getError()===gl.NO_ERROR,'classic model WebGL error');
       gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,px);
       let red=0;for(let i=0;i<px.length;i+=4)if(px[i]>px[i+1]*1.6&&px[i]>px[i+2]*1.6&&px[i]>40)red++;
       check(red>10,'classic repaint pixels: '+red);
+      // Draw the same atlas with two stable fire seeds. Verify pixels change, without
+      // replacing the atlas/model or changing the healthy vehicle's livery.
+      const normal=new Uint8Array(px);
+      const renderBurnt=seed=>{
+        view.setSkinned(new Map([['classic',new Float32Array([0,0,0,0,seed])]]),true);
+        view.frame();gl.finish();
+        check(gl.getError()===gl.NO_ERROR,'burnt bus WebGL error');
+        gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,px);
+        return new Uint8Array(px);
+      };
+      const fireA=renderBurnt(321),fireB=renderBurnt(9817),fireAgain=renderBurnt(321);
+      let changed=0,variants=0,stable=true;
+      for(let i=0;i<px.length;i+=4){
+        if(normal[i]>normal[i+1]*1.6&&normal[i]>40 && fireA[i]<normal[i]*.7)changed++;
+        if(Math.abs(fireA[i]-fireB[i])+Math.abs(fireA[i+1]-fireB[i+1])+Math.abs(fireA[i+2]-fireB[i+2])>12)variants++;
+        if(fireA[i]!==fireAgain[i]||fireA[i+1]!==fireAgain[i+1]||fireA[i+2]!==fireAgain[i+2])stable=false;
+      }
+      check(changed>10,'burnt model darkened pixels: '+changed);
+      check(variants>10,'different seeds must yield different textures: '+variants);
+      check(stable,'same seed must produce the same image');
+
       view.pruneSkins(new Set());check(view.skins.size===0,'classic GPU resources kept');
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.deleteFramebuffer(fb);gl.deleteRenderbuffer(depth);gl.deleteTexture(color);
     } finally {view?.destroy();canvas.remove();}
+  }],
+  ['depot: fire donors, parking editor, recovery and scrap', async () => {
+    if (!window.__OMSIHUB_SELFTEST_FIRE__) return;
+    const id='reborn-fire-smoke';
+    const boot=await call('co_boot');
+    check(boot.chooser?.companies?.tiles?.some(c=>c.id===id),'isolated fire test company not found');
+    const {enterCompany,leaveCompany}=await import('./company/company.js');
+    const {setCo,setUi,cmd}=await import('./company/kit.js');
+    const view=()=>cmd('co_more_view',{view:'depot'});
+    const vehicle=id=>cmd('co_view',{view:'vehicle',id});
+    try {
+      enterCompany({chooser:null,tab:7,want:id});
+      await until(()=>get().co.shell?.id===id && document.querySelector('.cm-plan'),12000);
+      let v=await view();
+      const blocks=v.plan.layout.modules.filter(m=>m.area==='parking'&&!m.building).sort((a,b)=>a.y-b.y||a.x-b.x);
+      check(blocks.length>=2,'two parking modules needed');
+      const first=blocks[0].id;
+      check(v.plan.parked.filter(b=>b?.fire).length===2,'two burnt buses in saved fleet');
+      check(v.plan.parked.some(b=>b?.id===3&&!b.fire),'operating bus remains');
+      await until(()=>document.querySelector('.cm-plan3d')?.dataset.buses==='3',8000);
+      // Enter first person through the actual launcher; movement is local to the camera.
+      const oldWidth=document.querySelector('.cm-plan3d').getBoundingClientRect().width;
+      const enter=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(t('First-person view')));
+      check(enter,'first-person entry missing');enter.click();
+      const walker=()=>document.querySelector('.cm-plan3d[data-walk="yes"][data-walk-ready="yes"]');
+      await until(()=>!!walker(),8000);
+      check(walker().getBoundingClientRect().width>oldWidth,'first person did not expand the viewport');
+      const walkZ=Number(walker().dataset.walkZ),walkX=Number(walker().dataset.walkX);
+      const keyEvent=(type,code,key)=>window.dispatchEvent(new KeyboardEvent(type,{code,key,bubbles:true,cancelable:true}));
+      keyEvent('keydown','KeyW','w');
+      try {await until(()=>Number(walker()?.dataset.walkZ)<walkZ-.15,8000);}finally{keyEvent('keyup','KeyW','w');}
+      check(Math.abs(Number(walker().dataset.walkX)-walkX)<.02,'walking forward moved sideways');
+      const a=Number(walker().dataset.walkYaw);
+      keyEvent('keydown','ArrowRight','ArrowRight');
+      try{await until(()=>Number(walker()?.dataset.walkYaw)>a+.05,8000);}finally{keyEvent('keyup','ArrowRight','ArrowRight');}
+      const reset=[...document.querySelectorAll('.dp-walk-actions button')].find(b=>b.textContent.includes(t('Return to entrance')));
+      check(reset,'reset pedestrian missing');reset.click();await until(()=>Math.abs(Number(walker()?.dataset.walkZ)-walkZ)<.02&&Math.abs(Number(walker()?.dataset.walkYaw))<.02);
+      const exit=[...document.querySelectorAll('.dp-walk-actions button')].find(b=>b.textContent.includes(t('Return to overhead view')));
+      check(exit,'return to aerial view missing');exit.click();
+      await until(()=>document.querySelector('.cm-plan3d[data-walk="no"]')&&document.querySelector('.dp-catalog'),8000);
+      check((await view()).plan.parked.filter(b=>b?.fire).length===2,'first-person visit changed the fleet');
+      const editor=[...document.querySelectorAll('details')].find(el=>el.querySelector('summary')?.textContent.includes(t('Advanced parking configuration')));
+      check(editor,'parking editor missing');
+      editor.open=true;
+      const fields=editor.querySelectorAll('select');
+      const input=editor.querySelector('input');
+      check(fields.length===4 && !!input,'parking editor fields missing');
+      const choose=async(el,value)=>{el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));await wait(120);};
+      await choose(fields[0],String(first));
+      input.value='Parque de teste';input.dispatchEvent(new Event('input',{bubbles:true}));await wait(120);
+      await choose(fields[1],'diagonal');
+      await choose(fields[2],'parts');
+      await choose(fields[3],'gravel');
+      const save=editor.querySelector('button');
+      check(save,'parking save button missing');save.click();
+      for(let k=0;k<30;k++){await wait(100);v=await view();if(v.plan.layout.modules.some(m=>m.id===first&&m.zone?.parts))break;}
+      const z=v.plan.layout.modules.find(m=>m.id===first)?.zone;
+      check(z?.parts&&z.diagonal&&z.surface==='gravel'&&z.name==='Parque de teste','parking settings did not persist: '+JSON.stringify(z));
+      const bay=v.plan.parking_bays;
+      for(let i=0;i<bay.length;i++) if(bay[i].module===first) check(!v.plan.parked[i]||v.plan.parked[i].fire,'normal bus in donor-only parking');
+      const move=await call('co_more_act',{act:'depot_move_bus',id:3,module:first,slot:0});
+      check(!!move.popup,'working bus allowed in donor-only parking');
+      const moveDonor=await call('co_more_act',{act:'depot_move_bus',id:1,module:first,slot:5});
+      check(moveDonor.ok===true,'donor parking move failed');
+      v=await view();
+      check(v.plan.parked[v.plan.parking_bays.findIndex(b=>b.module===first&&b.slot===5)]?.id===1,'donor did not move');
+      setUi('depot',{selected:1});
+      setCo({dialog:{kind:'vehicle',id:1}});
+      await until(()=>document.querySelector('.co-busdialog')&&[...document.querySelectorAll('button')].some(b=>b.textContent.includes(t('Recover usable parts'))),8000);
+      let donor=await vehicle(1);
+      check(donor.burnt&&donor.recover_parts,'donor actions missing');
+      check(donor.status===t('Burnt — parts donor'),'donor status not translated');
+      check(!!(await call('co_act',{act:'bus_service',id:1})).popup,'burnt bus accepted repair');
+      const harvest=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(t('Recover usable parts')));
+      check(harvest,'recovery button missing');harvest.click();
+      for(let k=0;k<30;k++){await wait(100);donor=await vehicle(1);if(!donor.recover_parts)break;}
+      check(donor.burnt&&!donor.recover_parts,'parts recovery did not persist');
+      check(!!(await call('co_act',{act:'bus_harvest',id:1})).popup,'parts recovered twice');
+      await call('co_reread',{id});
+      donor=await vehicle(1);
+      check(donor.burnt&&!donor.recover_parts,'damage/recovery lost after saved company reopened');
+      v=await view();
+      check(v.plan.parked.some(b=>b?.id===1&&b.fire===321),'burn pattern lost on reread');
+      const scrap=await call('co_act',{act:'confirmed',what:'scrap',id:2});
+      check(!scrap.popup,'scrap failed');
+      v=await view();
+      check(!v.plan.parked.some(b=>b?.id===2)&&v.plan.parked.some(b=>b?.id===1&&b.fire),'scrap removed wrong bus or donor');
+      // The construction catalogue is visible above the existing build list. Select the
+      // model before placement and send exactly the selected configuration to the purchase.
+      setCo({dialog:null,popup:null});setUi('depot',{selected:null,catalog:null});
+      const {spot,whyNot}=await import('./company/depot3d/yard.js');
+      const {actMore}=await import('./company/more.js');
+      const areaButton=()=>[...document.querySelectorAll('.dp-area')].find(b=>b.textContent.includes(v.build.rows.find(r=>r.key==='parking').label));
+      await until(()=>!!areaButton(),8000);areaButton().click();
+      await until(()=>document.querySelector('.dp-config-form[data-area="parking"]'));
+      let form=document.querySelector('.dp-config-form[data-area="parking"]');
+      const variant=[...form.querySelectorAll('.dp-choice')].find(b=>b.textContent.includes(t('Diagonal parts yard')));
+      check(variant,'diagonal parking preset absent');variant.click();await wait(100);
+      const field=form.querySelector('input');field.value='New donor parking';field.dispatchEvent(new Event('input',{bubbles:true}));await wait(100);
+      await choose(form.querySelector('select'),'concrete');
+      form.querySelector('.dp-config-footer button').click();
+      await until(()=>get().co.ui.depot.placing?.area==='parking');
+      const spec=get().co.ui.depot.placing;
+      check(spec.zone?.diagonal&&spec.zone.parts&&spec.zone.surface==='concrete'&&spec.zone.name==='New donor parking','catalogue did not pass the parking variant to 3D');
+      let pos=spot(v.plan.layout,'parking');
+      if(!pos){check((await actMore('depot_land')).ok,'land extension needed');v=await view();pos=spot(v.plan.layout,'parking');}
+      check(pos,'no space in test depot');
+      const purchased=await actMore('depot_build_at',{area:'parking',...pos,zone:spec.zone});check(purchased.ok,'custom park purchase failed');
+      setUi('depot',{placing:null});v=await view();
+      const created=v.plan.layout.modules.find(m=>m.zone?.name==='New donor parking');
+      check(created?.zone?.diagonal&&created.zone.parts,'custom park not saved');
+      setUi('depot',{placing:{area:'parking',move:created.id,rot:created.rot,precise:true,zone:created.zone}});
+      await until(()=>document.querySelector('.dp-transform[data-ready="yes"]'),8000);
+      const xinput=document.querySelector('.dp-transform input[aria-label="X"]');
+      check(Number(xinput.value)===created.x*v.plan.layout.cell,'transform starts at actual module position');
+      document.querySelector('.dp-transform button[title="X +"]').click();
+      await until(()=>Number(document.querySelector('.dp-transform input[aria-label="X"]')?.value)===(created.x+1)*v.plan.layout.cell,8000);
+      check((await view()).plan.layout.modules.find(m=>m.id===created.id).x===created.x,'position applied before confirmation');
+      const cancel=[...document.querySelectorAll('.dp-transform-actions button')].find(b=>b.textContent.includes(t('Cancel')));cancel.click();
+      await until(()=>!get().co.ui.depot.placing);
+      check((await view()).plan.layout.modules.find(m=>m.id===created.id).x===created.x,'cancel changed the park');
+      v=await view();
+      let target=null;
+      for(let y=0;y<v.plan.layout.rows&&!target;y++)for(let x=0;x<v.plan.layout.cols&&!target;x++)if((x!==created.x||y!==created.y)&&!whyNot(v.plan.layout,'parking',x,y,created.rot,created.id))target={x,y};
+      check(target,'no valid alternate park position');
+      setUi('depot',{placing:{area:'parking',move:created.id,rot:created.rot,precise:true,zone:created.zone}});
+      await until(()=>document.querySelector('.dp-transform[data-ready="yes"]'),8000);
+      await choose(document.querySelector('.dp-transform input[aria-label="X"]'),String(target.x*v.plan.layout.cell));
+      await choose(document.querySelector('.dp-transform input[aria-label="Z"]'),String(target.y*v.plan.layout.cell));
+      await until(()=>Number(document.querySelector('.dp-transform')?.dataset.x)===target.x&&Number(document.querySelector('.dp-transform')?.dataset.z)===target.y,8000);
+      const apply=[...document.querySelectorAll('.dp-transform-actions button')].find(b=>b.textContent.includes(t('Apply position')));
+      check(apply&&!apply.disabled,'valid transform refused');apply.click();
+      await until(()=>!get().co.ui.depot.placing,8000);v=await view();
+      const moved=v.plan.layout.modules.find(m=>m.id===created.id);
+      check(moved.x===target.x&&moved.y===target.y&&moved.zone.diagonal,'confirmed transform did not save');
+      const building=v.plan.layout.modules.find(m=>m.area==='offices');
+      check(building,'no existing building to customise');
+      setUi('depot',{catalog:{module:building.id}});
+      await until(()=>document.querySelector('.dp-config-form[data-area="offices"]'));
+      form=document.querySelector('.dp-config-form[data-area="offices"]');
+      [...form.querySelectorAll('.dp-choice')].find(b=>b.textContent.includes(t('Modern building'))).click();await wait(100);
+      form.querySelector('.dp-config-footer button').click();
+      for(let k=0;k<30;k++){await wait(100);v=await view();if(v.plan.layout.modules.find(m=>m.id===building.id)?.design?.style==='modern')break;}
+      check(v.plan.layout.modules.find(m=>m.id===building.id)?.design?.style==='modern','editing building style was not saved');
+    } finally {setCo({dialog:null,popup:null});await leaveCompany();}
   }],
   ['api: Reborn plays locally without legacy account services', async () => {
     if (!inApp) return;
@@ -214,7 +380,7 @@ const suitesWanted = () => !inApp || new URLSearchParams(location.search).get('s
 export async function run() {
   await wait(100);
   const results = [];
-  for (const [name, fn] of CHECKS) {
+  for (const [name, fn] of (window.__OMSIHUB_SELFTEST_FIRE__ ? CHECKS.filter(([name])=>name.startsWith('depot:')) : CHECKS)) {
     try {
       await fn();
       results.push({ name, ok: true });

@@ -14,10 +14,10 @@
 // drawn is chosen in its menu (`quality.js`). Without WebGL2
 // the page draws its plan from above instead (`onFail`).
 
-import { html, useEffect, useRef, useState, tr, Icon, IconBtn, Btn, ui, setUi } from '../kit.js';
+import { html, useEffect, useRef, useState, tr, Icon, IconBtn, Btn, ui, setUi, setCo } from '../kit.js';
 import { actMore } from '../more.js';
 import { project } from '../../hub/bus3d/math.js';
-import { buildScene, AREAS, ghostMesh, ghostHeight, gridMesh } from './scene.js';
+import { buildScene, AREAS, ghostMesh, ghostHeight, gridMesh, transformGizmo } from './scene.js';
 import { rectOf, apronsOf, whyNot } from './yard.js';
 import { busMesh, instances, pickBus, skinned } from './bus.js';
 import { skin, skinKey, skinState, selectSkinMode } from './skins.js';
@@ -28,6 +28,7 @@ import { LEVELS, chooseQuality, chosenQuality, levelOf, stepDown } from './quali
 import { figure } from './figures.js';
 import { grid, route, at as along, length } from './drive.js';
 import { pointerPixels, rayBox } from './pointer.js';
+import { spawnWalk, stepWalk, lookWalk, forward } from './walk.js';
 
 /** The menu's levels: what is chosen, its name, and what it gives up. */
 const QUALITY = [
@@ -53,7 +54,10 @@ const ICONS = { parking: 'local_parking', workshop: 'construction', wash: 'water
 
 const still = () => document.documentElement.classList.contains('hub-still');
 
-export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placing, onPlaced, flat, moving, onMove, onCancelMove, retryLow }) {
+export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placing, onPlaced, flat, moving, onMove, onCancelMove, retryLow, walk=false, onExitWalk }) {
+  const root=useRef(null), walkPose=useRef(null), walkActive=useRef(walk), lookDrag=useRef(null), walkKeys=useRef(new Set());
+  const [locked,setLocked]=useState(false),[nearby,setNearby]=useState(null);
+  walkActive.current=walk;
   const canvas = useRef(null);
   const tags = useRef(null);
   const r = useRef(null);
@@ -77,6 +81,9 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
   const [menu, setMenu] = useState(false);
   const [, setBuilt] = useState(0);
   const [ghost, setGhost] = useState(null);
+  const preview=useRef(null);
+  const handles=useRef(null), axisDrag=useRef(null);
+  const applying=useRef(false);
   const [rot, setRot] = useState(0);
   const [sel, setSel] = useState(null);
   const [sure, setSure] = useState(false);
@@ -130,6 +137,7 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
     // scrolling zooms towards the point under the pointer
     const wheel = (e) => {
       e.preventDefault();
+      if(walkActive.current)return;
       const g = view.goal;
       const zoom = Math.max(ZOOM[0], Math.min(ZOOM[1], g.zoom * Math.exp(e.deltaY * 0.0012)));
       const b = el.getBoundingClientRect();
@@ -141,6 +149,7 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
     el.addEventListener('wheel', wheel, { passive: false });
     return () => {
       el.removeEventListener('wheel', wheel);
+      if(document.pointerLockElement===el)document.exitPointerLock?.();
       view.destroy();
       r.current = null;
     };
@@ -160,6 +169,68 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
     buses(true);
     setBuilt((n) => n + 1);
   }, [key, rendererKey]);
+
+  /** Ground-level visit. Input and camera live outside the company simulation; no save edits. */
+  function syncWalk(pose){
+    if(!pose||!r.current)return;
+    walkPose.current=pose;r.current.setWalk(pose);
+    const el=root.current;if(el){el.dataset.walkReady='yes';el.dataset.walkX=pose.x.toFixed(3);el.dataset.walkZ=pose.z.toFixed(3);el.dataset.walkYaw=pose.yaw.toFixed(3);el.dataset.walkPitch=pose.pitch.toFixed(3);}
+  }
+  function resetWalk(){
+    const pose=spawnWalk(scene.current,shown.current);
+    if(pose)syncWalk(pose);
+    return pose;
+  }
+  function walkTarget(){
+    const pose=walkPose.current,sc=scene.current;if(!pose||!sc)return null;
+    const o=[pose.x,pose.height,pose.z],d=forward(pose),list=shown.current;
+    const i=pickBus(list,o,d);if(i<0)return null;
+    const b=list[i],c=Math.cos(b.heading),s=Math.sin(b.heading),dx=pose.x-b.x,dz=pose.z-b.z;
+    const width=(b.width||2.55)/2,len=(b.len||12)/2;
+    const t=rayBox([c*dx-s*dz,o[1],s*dx+c*dz],[c*d[0]-s*d[2],d[1],s*d[0]+c*d[2]],[-width,0,-len],[width,b.height||3.2,len]);
+    if(!Number.isFinite(t)||t>7)return null;
+    for(const a of sc.walkObstacles||[]){if(rayBox(o,d,[a.x0,0,a.z0],[a.x1,2,a.z1])<t)return null;}
+    return b;
+  }
+  const releaseLook=()=>{if(document.pointerLockElement===canvas.current)document.exitPointerLock?.();lookDrag.current=null;walkKeys.current.clear();};
+  const walkModal=()=>!!document.querySelector('.co-busdialog, .co-popup');
+  function inspectWalk(){const b=walkTarget();if(!b)return;releaseLook();setCo({dialog:{kind:'vehicle',id:b.id}});}
+  useEffect(()=>{
+    const view=r.current,el=canvas.current;
+    if(!walk){walkPose.current=null;view?.setWalk(null);walkKeys.current.clear();setNearby(null);setLocked(false);if(root.current)delete root.current.dataset.walkReady;return;}
+    if(!view||!el)return;
+    // Keep an existing pose if automatic graphics quality rebuilds the renderer.
+    if(walkPose.current)syncWalk(walkPose.current);else if(!resetWalk())return;
+    view.highlight(0);setSel(null);setUnder(null);setMenu(false);
+    el.focus({preventScroll:true});
+    const movement=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight']);
+    const input=e=>e.target?.closest?.('input, textarea, select, [contenteditable]');
+    const press=e=>{
+      if(input(e)||walkModal())return;
+      if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();releaseLook();onExitWalk?.();return;}
+      if(e.code==='Home'){e.preventDefault();e.stopImmediatePropagation();resetWalk();return;}
+      if(e.code==='KeyE'){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)inspectWalk();return;}
+      if(!movement.has(e.code)||e.ctrlKey||e.altKey||e.metaKey)return;
+      e.preventDefault();e.stopImmediatePropagation();walkKeys.current.add(e.code);
+    };
+    const lift=e=>{if(movement.has(e.code)){walkKeys.current.delete(e.code);e.preventDefault();e.stopImmediatePropagation();}};
+    const lockChange=()=>setLocked(document.pointerLockElement===el);
+    const mouse=e=>{if(document.pointerLockElement===el&&walkPose.current&&!walkModal())syncWalk(lookWalk(walkPose.current,e.movementX||0,e.movementY||0));};
+    const clear=()=>{walkKeys.current.clear();lookDrag.current=null;};
+    const visibility=()=>{if(document.hidden)clear();};
+    window.addEventListener('keydown',press,true);window.addEventListener('keyup',lift,true);window.addEventListener('blur',clear);
+    document.addEventListener('pointerlockchange',lockChange);document.addEventListener('mousemove',mouse);document.addEventListener('visibilitychange',visibility);
+    let frame=0,last=0,targetTime=0;
+    const tick=now=>{
+      frame=requestAnimationFrame(tick);
+      const dt=last?(now-last)/1000:0;last=now;
+      const q=walkPose.current;
+      if(q&&walkKeys.current.size&&!walkModal()&&!document.hidden)syncWalk(stepWalk(q,walkKeys.current,dt,scene.current,shown.current));
+      if(now-targetTime>140){targetTime=now;const b=walkTarget();setNearby(old=>old?.id===b?.id?old:b?{id:b.id,number:b.number,tip:b.tip}:null);}
+    };
+    frame=requestAnimationFrame(tick);
+    return()=>{cancelAnimationFrame(frame);releaseLook();view.setWalk(null);window.removeEventListener('keydown',press,true);window.removeEventListener('keyup',lift,true);window.removeEventListener('blur',clear);document.removeEventListener('pointerlockchange',lockChange);document.removeEventListener('mousemove',mouse);document.removeEventListener('visibilitychange',visibility);};
+  },[walk,rendererKey]);
 
   useEffect(() => () => cancelAnimationFrame(loop.current), []);
 
@@ -333,29 +404,35 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
     setSel(null);
     setGhost(null);
     view.setOverlay('ghost', null);
+    view.setOverlay('gizmo', null);
     if (!placing) {
+      preview.current=null;
       view.setOverlay('grid', null);
       return undefined;
     }
     setRot(placing.rot || 0);
     view.setOverlay('grid', gridMesh(p.layout, pal), [1, 1, 1, 0.3], 0.35);
     // (the ghost at once where the pointer is, if it is over the yard)
-    if (pointer.current) aimGhost(pointer.current);
+    if(placing.precise){
+      const m=p.layout.modules.find(m=>m.id===placing.move);
+      if(m){const q=preview.current?.id===m.id?preview.current:{id:m.id,x:m.x,y:m.y,rot:m.rot};setRot(q.rot);updateTransform(q.x,q.y,q.rot);}
+    }else if (pointer.current) aimGhost(pointer.current);
     // (before the page's own keys: Escape here stops the build mode, it does not go back)
     const onKey = (e) => {
-      if (e.target?.closest?.('input, textarea, [contenteditable]')) return;
+      if (e.target?.closest?.('input, textarea, select, [contenteditable]')) return;
       if (e.key === 'Escape') onPlaced?.();
-      else if (e.key === 'r' || e.key === 'R') setRot((k) => (k + 1) % 4);
+      else if(placing.precise && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) {const steps={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};nudge(...steps[e.key]);}
+      else if (e.key === 'r' || e.key === 'R') {if(placing.precise)nudge(0,0,1);else setRot((k) => (k + 1) % 4);}
       else return;
       e.preventDefault();
       e.stopImmediatePropagation();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [placing?.area, placing?.move, key, rendererKey]);
+  }, [placing?.area, placing?.move, placing?.precise, key, rendererKey]);
 
   useEffect(() => {
-    if (placing && pointer.current) aimGhost(pointer.current);
+    if (placing && !placing.precise && pointer.current) aimGhost(pointer.current);
   }, [rot]);
 
   /** The ghost where the pointer is: its cells on the grid, whether it fits. The pointer holds
@@ -388,14 +465,42 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
     const {x,y,rot,why}=next;
     if (ghost && ghost.x === x && ghost.y === y && ghost.rot === rot) return;
     setGhost(next);
-    view.setOverlay('ghost', ghostMesh(p.layout, placing.area, x, y, rot, pal), why ? RED : GREEN, 0.6);
+    view.setOverlay('ghost', ghostMesh(p.layout, placing.area, x, y, rot, pal, placing.zone, placing.design), why ? RED : GREEN, 0.6);
+  }
+
+  function updateTransform(x,y,turn) {
+    if(!placing?.precise||!r.current||!Number.isInteger(x)||!Number.isInteger(y))return;
+    const why=whyNot(p.layout,placing.area,x,y,turn,placing.move);
+    preview.current={id:placing.move,x,y,rot:turn,why,area:placing.area,cell:p.layout.cell,shape:p.layout.shapes[placing.area]};
+    setGhost({x,y,rot:turn,why});
+    r.current.setOverlay('ghost',ghostMesh(p.layout,placing.area,x,y,turn,pal,placing.zone,placing.design),why?RED:GREEN,.6);
+    r.current.setOverlay('gizmo',transformGizmo(p.layout,placing.area,x,y,turn),[1,1,1,0],.95);
+  }
+  function nudge(dx,dy,dr=0){const q=preview.current;if(!q)return;const next=(q.rot+dr+4)%4;setRot(next);updateTransform(q.x+dx,q.y+dy,next);}
+  function axisDown(e,axis){
+    const q=preview.current,view=r.current;if(!q||!view||e.button!==0)return;
+    const hit=view.ground(...at(e),ghostHeight(q.area)+1.4);if(!hit)return;
+    e.stopPropagation();e.preventDefault();e.currentTarget.setPointerCapture?.(e.pointerId);
+    axisDrag.current={axis,hit,x:q.x,y:q.y,rot:q.rot};
+  }
+  function axisMove(e){
+    const d=axisDrag.current,q=preview.current,view=r.current;if(!d||!q||!view)return;
+    e.stopPropagation();const hit=view.ground(...at(e),ghostHeight(q.area)+1.4);if(!hit)return;
+    const n=d.axis==='x'?0:1,delta=Math.round((hit[n]-d.hit[n])/q.cell);
+    updateTransform(d.x+(n===0?delta:0),d.y+(n===1?delta:0),d.rot);
+  }
+  function axisUp(e){e.stopPropagation();axisDrag.current=null;}
+  async function confirmTransform(){
+    const q=preview.current;if(!q||q.why||applying.current)return;
+    applying.current=true;
+    try {const done=await actMore('depot_move',{id:placing.move,x:q.x,y:q.y,rot:q.rot});if(done?.ok)onPlaced?.();}finally{applying.current=false;}
   }
 
   async function putDown(e) {
     const next=ghostAt(e);
     if (!next || next.why) return;
     const args = { x: next.x, y: next.y, rot: next.rot };
-    const done = placing.move ? await actMore('depot_move', { id: placing.move, ...args }) : await actMore('depot_build_at', { area: placing.area, ...args });
+    const done = placing.move ? await actMore('depot_move', { id: placing.move, ...args }) : await actMore('depot_build_at', { area: placing.area, ...args, zone:placing.zone, design:placing.design });
     if (done?.ok) onPlaced?.();
   }
 
@@ -423,7 +528,7 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
       const t = s.labels[k];
       if (!t) return;
       const q = project(vp, t.pos);
-      const on = q[3] > 0 && q[0] > -1.1 && q[0] < 1.1 && q[1] > -1.1 && q[1] < 1.1;
+      const on = !walkActive.current && q[3] > 0 && q[0] > -1.1 && q[0] < 1.1 && q[1] > -1.1 && q[1] < 1.1;
       el.style.display = on ? '' : 'none';
       if (!on) return;
       // (kept inside the view: a label by its edge was cut off by it - its words and its icon)
@@ -433,6 +538,12 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
       const y = Math.max(4, Math.min(ch - h - 4, (0.5 - q[1] * 0.5) * ch - h));
       el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     });
+    const q=preview.current;
+    if(handles.current&&q?.shape){
+      const {x,y,rot,cell,shape}=q,cx=(x+(rot%2?shape.h:shape.w)/2)*cell,cz=(y+(rot%2?shape.w:shape.h)/2)*cell,h=ghostHeight(q.area)+1.4;
+      const positions=[[cx+8,h,cz],[cx,h,cz+8]];
+      [...handles.current.children].forEach((el,k)=>{const a=project(vp,positions[k]);el.style.visibility=a[3]>0&&Math.abs(a[0])<1.02&&Math.abs(a[1])<1.02?'visible':'hidden';el.style.left=`${(a[0]*.5+.5)*cw}px`;el.style.top=`${(.5-a[1]*.5)*ch}px`;});
+    }
   }
 
   const keep = () => {
@@ -457,6 +568,15 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
 
   const down = (e) => {
     if (!r.current) return;
+    if(walk){
+      if(e.button!==0||walkModal())return;
+      canvas.current.focus({preventScroll:true});
+      lookDrag.current={x:e.clientX,y:e.clientY};
+      try{canvas.current.setPointerCapture?.(e.pointerId);}catch{}
+      // WebView implementations without pointer lock still support click-drag looking.
+      try{const locked=canvas.current.requestPointerLock?.();locked?.catch?.(()=>{});}catch{}
+      return;
+    }
     canvas.current.setPointerCapture?.(e.pointerId);
     const [x,y]=at(e);
     drag.current = { x, y, moved: 0, pan: e.button === 2 || e.button === 1 || e.shiftKey };
@@ -464,12 +584,13 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
   const move = (e) => {
     const view = r.current;
     if (!view) return;
+    if(walk){const d=lookDrag.current;if(d&&e.buttons&&document.pointerLockElement!==canvas.current&&walkPose.current){syncWalk(lookWalk(walkPose.current,e.clientX-d.x,e.clientY-d.y));lookDrag.current={x:e.clientX,y:e.clientY};}return;}
     // (no button held, no drag: one let go where the canvas did not hear it is over)
     if (drag.current && e.buttons === 0) drag.current = null;
     const g = drag.current;
     pointer.current = { clientX: e.clientX, clientY: e.clientY };
     if (!g && placing) {
-      aimGhost(e);
+      if(!placing.precise)aimGhost(e);
       return;
     }
     if (!g) {
@@ -501,6 +622,7 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
     return ()=>window.removeEventListener("keydown",cancel,true);
   },[moving]);
   const up = (e) => {
+    if(walk){lookDrag.current=null;return;}
     const g = drag.current;
     drag.current = null;
     if (!g) return;
@@ -510,13 +632,13 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
       const sc=scene.current,view=r.current; if(!sc||!view)return;
       const bus=busAt(e);
       let slot=bus && sc.parkingSlots.find(p=>p.vehicle===bus.id);
-      if(!slot){const hit=view.ground(...at(e)); if(hit){const b=sc.bounds,x=hit[0]+(b.x0+b.x1)/2,z=hit[1]+(b.z0+b.z1)/2;slot=sc.parkingSlots.find(p=>x>=p.x0&&x<p.x1&&z>=p.z0&&z<p.z1);}}
+      if(!slot){const hit=view.ground(...at(e)); if(hit){const b=sc.bounds,x=hit[0]+(b.x0+b.x1)/2,z=hit[1]+(b.z0+b.z1)/2;slot=sc.parkingSlots.find(p=>{const dx=x-p.x,dz=z-p.z,c=Math.cos(p.heading),s=Math.sin(p.heading);return Math.abs(c*dx-s*dz)<=p.halfWidth && Math.abs(s*dx+c*dz)<=p.halfDepth;});}}
       if(slot && slot.vehicle!==selected) onMove?.(slot);
       return;
     }
     if (g.moved < 4 && placing) {
       if (e.button === 2) onPlaced?.();
-      else if (e.button === 0) putDown(e);
+      else if (e.button === 0) {if(placing.precise){const q=ghostAt(e);if(q)updateTransform(q.x,q.y,preview.current?.rot??q.rot);}else putDown(e);}
     } else if (g.moved < 4 && e.button === 0) {
       const b = busAt(e);
       if (b) {
@@ -537,7 +659,7 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
   const s = scene.current;
   const tagFor = (t) => {
     const k = t.key;
-    const n = { icon: ICONS[k], label: k === 'land' ? tr('More land') : t.head, ...names[k] };
+    const n = { icon: ICONS[k], label: k === 'land' ? tr('More land') : t.head, ...names[k], ...(t.custom ? {label:t.head} : {}) };
     const lit = hover && t.key === hover;
     if (t.works) return html`<div class=${'dp-tag works' + (lit ? ' lit' : '')}><${Icon} name="construction" size=${13} /><span>${n.label}<small>${t.works}</small></span></div>`;
     if (!t.built) return html`<div class=${'dp-tag plot' + (lit ? ' lit' : '')}><${Icon} name="add" size=${13} /><span>${n.label}</span></div>`;
@@ -550,23 +672,32 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
   const modeName=mode==='plain'?'Simple models':'Classic models';
   const card = sel && s?.picks.find((o) => o.id === sel);
   const hint = moving ? tr("Click a parking space or another bus to swap places") : placing ? tr('Click to put it down, R to turn it, Esc to stop') : flat ? tr('Drag to move, scroll to zoom') : tr('Drag to turn, right-drag to move, scroll to zoom');
-  return html`<div class="cm-plan cm-plan3d" data-buses=${s ? s.buses.length : 0} data-people=${crowd.current} data-mode=${mode} data-classic=${classicCount} data-fallback=${failedCount} style=${`width:${w}px;height:${h}px`}>
-    <canvas key=${rendererKey} ref=${canvas} class=${under || moving ? 'on-bus' : ''} style=${`width:${w}px;height:${h}px`} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerLeave=${() => {
+  return html`<div ref=${root} class=${'cm-plan cm-plan3d'+(walk?' dp-walking':'')} data-walk=${walk?'yes':'no'} data-buses=${s ? s.buses.length : 0} data-people=${crowd.current} data-mode=${mode} data-classic=${classicCount} data-fallback=${failedCount} style=${`width:${w}px;height:${h}px`}>
+    <canvas key=${rendererKey} ref=${canvas} tabindex=${walk?0:-1} class=${under || moving ? 'on-bus' : ''} style=${`width:${w}px;height:${h}px`} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${()=>{lookDrag.current=null;drag.current=null;}} onPointerLeave=${() => {
       pointer.current = null;
       if (!drag.current && under !== null) setUnder(null);
     }} onContextMenu=${(e) => e.preventDefault()}></canvas>
     <div class="dp-tags" ref=${tags}>${s?.labels.map(tagFor)}</div>
-    ${tip && !placing && html`<div class="dp-tip">${tip.tip}<div style="font-size:11px;opacity:.85">${mode==='plain'?tr('Simple models'):modelState?.state==='ready'?tr('Classic models'):modelState?.state==='failed'?tr('Simple models'):tr('Loading classic model')}</div></div>`}
-    ${placing && html`<div class="dp-place">
-      <span class=${'dp-why' + (ghost?.why ? ' no' : '')}>${ghost?.why ? tr(WHY[ghost.why]) : placing.move ? tr('Move it where it fits: it costs nothing.') : tr('Put it down where it fits, its lane kept free.')}</span>
+    ${placing?.precise&&html`<div class="dp-gizmo-handles" ref=${handles}>${['x','z'].map(axis=>html`<button type="button" class=${'dp-gizmo-'+axis} aria-label=${tr('Drag along axis')+' '+axis.toUpperCase()} title=${tr('Drag along axis')+' '+axis.toUpperCase()} onPointerDown=${e=>axisDown(e,axis)} onPointerMove=${axisMove} onPointerUp=${axisUp} onPointerCancel=${axisUp}>${axis.toUpperCase()}</button>`)}</div>`}
+    ${!walk&&tip && !placing && html`<div class="dp-tip">${tip.tip}<div style="font-size:11px;opacity:.85">${mode==='plain'?tr('Simple models'):modelState?.state==='ready'?tr('Classic models'):modelState?.state==='failed'?tr('Simple models'):tr('Loading classic model')}</div></div>`}
+    ${placing?.precise && html`<div class="dp-transform" data-ready=${ghost?'yes':'no'} data-x=${ghost?.x} data-z=${ghost?.y}>
+      <div class="dp-config-header"><b>${tr('Edit position in 3D')}</b><span>${tr('Click the yard or use the arrows')}</span></div>
+      <div class="dp-transform-axes"><label class="axis-x">X <button type="button" disabled=${!ghost} title="X −" onClick=${()=>nudge(-1,0)}>−</button><input aria-label="X" disabled=${!ghost} type="number" step=${p.layout.cell} value=${(ghost?.x||0)*p.layout.cell} onChange=${e=>{const q=preview.current;if(q)updateTransform(Math.round(Number(e.currentTarget.value)/p.layout.cell),q.y,q.rot);}}/><button type="button" disabled=${!ghost} title="X +" onClick=${()=>nudge(1,0)}>+</button></label>
+      <label class="axis-z">Z <button type="button" disabled=${!ghost} title="Z −" onClick=${()=>nudge(0,-1)}>−</button><input aria-label="Z" disabled=${!ghost} type="number" step=${p.layout.cell} value=${(ghost?.y||0)*p.layout.cell} onChange=${e=>{const q=preview.current;if(q)updateTransform(q.x,Math.round(Number(e.currentTarget.value)/p.layout.cell),q.rot);}}/><button type="button" disabled=${!ghost} title="Z +" onClick=${()=>nudge(0,1)}>+</button></label>
+      <label>${tr('Rotation')}<button type="button" onClick=${()=>nudge(0,0,-1)}>↶</button><b>${(ghost?.rot||0)*90}°</b><button type="button" onClick=${()=>nudge(0,0,1)}>↷</button></label></div>
+      <small class=${ghost?.why?'t-danger':'t-ok'}>${ghost?.why?tr(WHY[ghost.why]):tr('Move it where it fits: it costs nothing.')}</small>
+      <div class="dp-transform-actions"><${Btn} kind="ghost" label=${tr('Cancel')} onClick=${()=>onPlaced?.()}/><${Btn} kind="primary" disabled=${!ghost||!!ghost.why} label=${tr('Apply position')} onClick=${confirmTransform}/></div>
+    </div>`}
+    ${placing && !placing.precise && html`<div class="dp-place">
+      <span class=${'dp-why' + (ghost?.why ? ' no' : '')}>${ghost?.why ? tr(WHY[ghost.why]) : placing.move ? tr('Move it where it fits: it costs nothing.') : tr('Put it down where it fits, its lane kept free.')}${!placing.move && placing.cost ? ` · ${placing.cost}`:''}</span>
       <${Btn} kind="ghost" icon="refresh" label=${tr('Turn')} onClick=${() => setRot((k) => (k + 1) % 4)} />
       <${Btn} kind="ghost" icon="close" label=${tr('Stop')} onClick=${() => onPlaced?.()} />
     </div>`}
-    ${card && !placing && !moving && html`<div class="dp-card">
+    ${!walk&&card && !placing && !moving && html`<div class="dp-card">
       <b>${card.title}</b>
       <span>${card.works || card.what}</span>
       ${!card.building && html`<div class="row">
-        <${Btn} kind="ghost" icon="open_with" label=${tr('Move')} onClick=${() => setUi('depot', { placing: { area: card.area, move: card.id, rot: card.rot } })} />
+        <${Btn} kind="ghost" icon="open_with" label=${tr('Edit position in 3D')} onClick=${() => setUi('depot', { placing: { area: card.area, move: card.id, rot: card.rot, precise:true, zone:card.zone, design:card.design } })} />
         <${Btn} kind=${sure ? 'danger' : 'ghost'} icon="close" label=${sure ? tr('Sure? Pull it down') : tr('Pull down')} onClick=${async () => {
           if (!sure) return setSure(true);
           const done = await actMore('depot_demolish', { id: card.id });
@@ -574,15 +705,18 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
           setSure(false);
         }} />
       </div>`}
+      ${!card.building && html`<${Btn} kind="ghost" icon="tune" label=${tr('Customize module')} onClick=${()=>{setUi('depot',{catalog:{module:card.id},placing:null});requestAnimationFrame(()=>document.querySelector('.dp-catalog')?.scrollIntoView({block:'start'}));}} />`}
     </div>`}
-    <div class="dp-tools">
+    ${walk?html`<div class="dp-walk-crosshair" aria-hidden="true"></div><div class="dp-walk-help"><b>${tr('Walk around the depot')}</b><span><kbd>W A S D</kbd> ${tr('Move')} · <kbd>Shift</kbd> ${tr('Run')} · <kbd>Esc</kbd> ${tr('Return to overhead view')}</span><span>${locked?tr('Move the mouse to look around'):tr('Click the view to look around; drag if the mouse is not captured.')}</span></div>
+      ${nearby&&html`<div class="dp-walk-inspect"><kbd>E</kbd><button type="button" onClick=${inspectWalk}>${tr('Inspect bus')} ${nearby.number}</button></div>`}
+      <div class="dp-walk-actions"><${Btn} kind="ghost" icon="restart_alt" label=${tr('Return to entrance')} onClick=${resetWalk}/><${Btn} kind="ghost" icon="north" label=${tr('Return to overhead view')} onClick=${()=>{releaseLook();onExitWalk?.();}}/></div>`:html`<div class="dp-tools">
       <${IconBtn} icon="zoom_in" size=${17} title=${tr('Zoom in')} onClick=${() => aim({ zoom: (r.current?.goal.zoom || 1) / 1.35 })} />
       <${IconBtn} icon="zoom_out" size=${17} title=${tr('Zoom out')} onClick=${() => aim({ zoom: (r.current?.goal.zoom || 1) * 1.35 })} />
       <${IconBtn} icon="north" size=${17} title=${tr('From above')} onClick=${() => aim({ yaw: 0, pitch: 1.48 })} />
       <${IconBtn} icon="restart_alt" size=${17} title=${tr('Reset the view')} onClick=${() => aim({ ...VIEW })} />
       <${IconBtn} icon="tune" size=${17} title=${tr('Graphics')} onClick=${() => setMenu(!menu)} />
-    </div>
-    ${menu && html`<div class="dp-menu" role="menu">
+    </div>`}
+    ${!walk&&menu && html`<div class="dp-menu" role="menu">
       <div class="co-caps">${tr('Graphics')}</div>
       ${QUALITY.map(([q, label, under]) => html`<button type="button" role="menuitemradio" aria-checked=${q === quality} class=${q === quality ? 'on' : ''} onClick=${() => {
         chooseQuality(q);

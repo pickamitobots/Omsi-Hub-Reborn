@@ -358,6 +358,7 @@ fn prune(c: &mut Company) {
 
 /// Give a tour of the roster its bus (None: none fixed).
 pub fn set_bus(c: &mut Company, weekday: u8, line: &str, tour: &str, bus: Option<u32>) {
+    let bus = bus.filter(|id| c.vehicle(*id).is_none_or(|v| v.fire_damage.is_none()));
     roster_mut(c, weekday, line, tour).bus = bus;
     prune(c);
 }
@@ -885,7 +886,7 @@ pub fn disruptions(c: &Company, date: &str) -> Vec<Disruption> {
             out.push(Disruption::Late { employee: e.id, minutes: 20 + 10 * rng.int(0, 4) as i32 });
         }
     }
-    for v in c.fleet.iter().filter(|v| v.held_on(date) && !v.in_workshop(date) && v.condition >= 20.0) {
+    for v in c.fleet.iter().filter(|v| v.held_on(date) && v.fire_damage.is_none() && !v.in_workshop(date) && v.condition >= 20.0) {
         let mut rng = Rng::of(&[&c.id, "start", &v.id.to_string()], day);
         let p = (0.01 + (70.0 - v.condition).max(0.0) / 70.0 * 0.06) * 1.35 * (0.37 + 0.63 * r.breakdown_factor) * m.breakdowns;
         if rng.chance(p) {
@@ -1598,7 +1599,7 @@ pub fn spare_buses(c: &Company, dp: &DayPlan, ti: usize) -> Vec<u32> {
     let mut v: Vec<&super::model::Vehicle> = c
         .fleet
         .iter()
-        .filter(|v| v.held_on(&dp.date) && !v.in_workshop(&dp.date) && v.condition >= 20.0 && !broken.contains(&v.id))
+        .filter(|v| v.held_on(&dp.date) && v.fire_damage.is_none() && !v.in_workshop(&dp.date) && v.condition >= 20.0 && !broken.contains(&v.id))
         .filter(|v| t.bus != Some(BusOf::Own(v.id)) && t.tour.lines().iter().all(|l| super::ownline::line_allows(c, l, v)))
         // (a model the company does not work with any more is no spare: Beta 54)
         .filter(|v| super::vehicles::vehicle_allowed(c, v))
@@ -1633,7 +1634,7 @@ pub fn day_plan(c: &Company, date: &str, tours: Vec<TourOfDay>, player: &[(Strin
     let wd = weekday_of(date);
     let dis = if today { disruptions(c, date) } else { Vec::new() };
     let broken: Vec<u32> = dis.iter().filter_map(|d| if let Disruption::Breakdown { vehicle, .. } = d { Some(*vehicle) } else { None }).collect();
-    let usable = |id: u32| c.vehicle(id).is_some_and(|v| v.held_on(date) && !v.in_workshop(date) && v.condition >= 20.0) && !broken.contains(&id);
+    let usable = |id: u32| c.vehicle(id).is_some_and(|v| v.held_on(date) && v.fire_damage.is_none() && !v.in_workshop(date) && v.condition >= 20.0) && !broken.contains(&id);
     // (the dispatcher's own, for a line's tours)
     let auto = |line: &str| c.planning.auto && c.planning.auto_only.as_deref().is_none_or(|l| l.eq_ignore_ascii_case(line));
     // (and only the repair's places, `repair_day`)
@@ -1662,7 +1663,7 @@ pub fn day_plan(c: &Company, date: &str, tours: Vec<TourOfDay>, player: &[(Strin
             None => Some(Problem::Gone),
             Some(v) if !v.held_on(date) => Some(Problem::Gone),
             Some(_) if broken.contains(&id) => Some(Problem::Breakdown),
-            Some(v) if v.in_workshop(date) || v.condition < 20.0 => Some(Problem::Workshop),
+            Some(v) if v.fire_damage.is_some() || v.in_workshop(date) || v.condition < 20.0 => Some(Problem::Workshop),
             Some(v) if !t.tour.lines().iter().all(|l| super::ownline::line_allows(c, l, v)) => Some(Problem::NotLineBus),
             Some(_) if !buses.free(id, from, to) => Some(Problem::BusBusy),
             Some(_) => None,

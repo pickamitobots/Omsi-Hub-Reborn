@@ -541,6 +541,11 @@ pub struct Site {
     pub layout: Vec<super::yard::Placed>,
     #[serde(default)]
     pub parking_assignments: Vec<ParkingAssignment>,
+    #[serde(default)]
+    pub parking_zones: Vec<super::yard::ParkingZone>,
+    /// Optional per-building appearance; existing depots keep their original global look.
+    #[serde(default)]
+    pub building_designs: Vec<super::yard::BuildingDesign>,
     /// The plots of land bought beside the yard.
     #[serde(default)]
     pub land: u32,
@@ -594,6 +599,8 @@ impl Default for Site {
             job_counter: 0,
             layout: Vec::new(),
             parking_assignments: Vec::new(),
+            parking_zones: Vec::new(),
+            building_designs: Vec::new(),
             land: 0,
             placed_counter: 0,
             upgrades: Vec::new(),
@@ -889,7 +896,9 @@ fn held(c: &Company) -> usize {
 /// company's levels open (`levels::extra_places`) and those its research added
 /// (`research::extra_places`: the premises, the external depots).
 pub fn places(c: &Company) -> usize {
-    c.site.spaces() + super::levels::extra_places(c) as usize + super::research::extra_places(c) as usize
+    let donors = c.fleet.iter().filter(|v| v.fire_damage.is_some()).count();
+    let reserved = super::yard::parts_bays(&c.site).saturating_sub(donors);
+    c.site.spaces().saturating_sub(reserved) + super::levels::extra_places(c) as usize + super::research::extra_places(c) as usize
 }
 
 /// The buses ordered from the dealers that come by `until` (None: all of them).
@@ -996,6 +1005,7 @@ fn bays_free(c: &Company, day: &str) -> usize {
 /// starts it (`after_day`): until then the bus runs its tours and the job can be taken back.
 pub fn order(c: &mut Company, vehicle: u32, kind: JobKind) -> Result<u32, &'static str> {
     let Some(v) = c.vehicle(vehicle) else { return Err("This bus is not in the fleet.") };
+    if v.fire_damage.is_some() { return Err("A burnt bus cannot return to service."); }
     if !v.held_on(&c.date) {
         return Err("This bus is not in the fleet.");
     }
@@ -1016,6 +1026,7 @@ pub fn order(c: &mut Company, vehicle: u32, kind: JobKind) -> Result<u32, &'stat
 /// any job, from tomorrow when a bay is free, paid when it starts.
 pub fn order_paint(c: &mut Company, vehicle: u32, livery: &str, cost: Cents) -> Result<u32, &'static str> {
     let Some(v) = c.vehicle(vehicle) else { return Err("This bus is not in the fleet.") };
+    if v.fire_damage.is_some() { return Err("A burnt bus cannot return to service."); }
     if !v.held_on(&c.date) {
         return Err("This bus is not in the fleet.");
     }
@@ -1172,7 +1183,7 @@ pub fn after_day(c: &mut Company, date: &str) -> Night {
     }
 
     // fuel and power bought outside, for the share of the fleet the depot cannot serve
-    let fleet: Vec<_> = c.fleet.iter().filter(|v| v.held_on(date)).cloned().collect();
+    let fleet: Vec<_> = c.fleet.iter().filter(|v| v.held_on(date) && v.fire_damage.is_none()).cloned().collect();
     let energy_today: Cents = -c.ledger.iter().filter(|b| b.date == date && b.kind == BookingKind::Energy).map(|b| b.amount).sum::<Cents>();
     if energy_today > 0 && !fleet.is_empty() {
         let weight = |d: Drive| fleet.iter().filter(|v| v.kind.drive == d).map(|v| economy::energy_per_km(v.kind, &super::econ_uk::Level::uk(1.0))).sum::<f64>();

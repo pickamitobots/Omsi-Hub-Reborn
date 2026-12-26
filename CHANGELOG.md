@@ -3,10 +3,16 @@
 Each version of the Omsi-Hub add-on, newest first. The release on GitHub links here. What is
 merged but in no build yet is under Unreleased.
 
-## Unreleased — Reborn 1.0.1
+## Reborn 1.0.1
 
 - Started development from the published Reborn 1.0.0 Windows and Linux source.
-- Prepare signed updater packages and exact-version Reborn GitHub manifests; exclude upstream releases, drafts, incompatible architectures and unsigned automatic installations. Development builds are not published.
+- Prepared signed updater packages and exact-version Reborn GitHub manifests; exclude upstream releases, drafts, incompatible architectures and unsigned automatic installations. This release offers manual downloads.
+
+- Added rare terminal bus fires during company day simulation, with irreversible withdrawal, persistent burnt model appearance, reusable parts and optional scrapping.
+- Added named parking zones with straight or diagonal bays, asphalt/concrete/gravel surfaces, and parts-donor-only parking. The previous depot models remain in use.
+- Added a depot construction catalogue, building style variants, position and rotation editing, construction previews and a first-person pedestrian mode with mouse look, walking, sprint and collision with buses and obstacles.
+- External openOMSI company AI can suffer the same rare fire incident based on observed driving distance; the affected exact timetable vehicles are withdrawn, with a notification. No 3D flames or smoke are available through the official plugin API.
+- Added European Portuguese translations for the new features and regression tests for depot interaction, fire state, first-person movement and external fleet identity.
 
 ## 1.2.2
 

@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 
 /// What a bus is to the company, in a few words, and its tone.
 fn status_of(c: &Company, v: &Vehicle) -> (String, &'static str) {
+    if v.fire_damage.is_some() { return (tr("Burnt — parts donor"), "danger"); }
     if v.in_workshop(&c.date) {
         return (trf("In the workshop until %{date}", &[("date", &day_label(v.workshop_until.as_deref().unwrap_or("")))]), "warn");
     }
@@ -131,7 +132,7 @@ pub fn vehicle_view(s: &mut Session, args: &Value) -> Value {
     let id = args.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
     let Some(v) = c.vehicle(id).cloned() else { return json!({ "gone": true }) };
     let (q, m) = co::licences::qualified_drivers(&c, v.kind, &v.bus);
-    let rows = vec![
+    let mut rows = vec![
         row(tr("Plate"), v.plate.clone(), false),
         super::age::vehicle_row(&c, &v),
         row(tr("Kilometres"), format!("{} km", grouped(v.km.round())), false),
@@ -153,6 +154,10 @@ pub fn vehicle_view(s: &mut Session, args: &Value) -> Value {
             Tenure::Rented { daily, until } => row(tr("Rented"), format!("{} / {}  ·  {}", eur(*daily), tr("day"), day_label(until)), false),
         },
     ];
+    if let Some(d) = &v.fire_damage {
+        rows.push(row(tr("Fire date"), day_label(&d.date), false));
+        rows.push(row(tr("Usable parts"), d.salvage.iter().map(|(p, n)| format!("{} × {}", n, tr(p.label()))).collect::<Vec<_>>().join(", "), false));
+    }
     let (status, tone) = status_of(&c, &v);
     let fee = co::livery::design_fee(&c);
     json!({
@@ -163,6 +168,7 @@ pub fn vehicle_view(s: &mut Session, args: &Value) -> Value {
         "rows": rows, "status": status, "tone": tone,
         "crew": crew_json(&c, id),
         "age": super::age::age_switch(v.age_from == co::registrations::AgeFrom::Manual, &v.built),
+        "burnt": v.fire_damage.is_some(), "recover_parts": v.fire_damage.as_ref().is_some_and(|d| !d.salvage.is_empty()).then(|| tr("Recover usable parts")),
         "scrap": matches!(v.tenure, Tenure::Owned { .. }).then(|| tr("Scrap bus")),
         "sell": tr(if matches!(v.tenure, Tenure::Owned { .. }) { "Sell" } else { "Give back" }),
         "service": tr("Service tomorrow"), "train": tr("Train drivers"), "close": tr("Close"),
@@ -251,6 +257,7 @@ pub fn act(s: &mut Session, what: &str, args: &Value) -> Option<Result<Value, St
     let popup = |p: Value| Ok(json!({ "popup": p }));
     Some(match what {
         "bus_livery" => {
+            if c.vehicle(id).is_some_and(|v| v.fire_damage.is_some()) { return Some(Ok(json!({}))); }
             let paint = str_of("livery");
             let Some(v) = c.vehicle(id).cloned() else { return Some(Ok(json!({}))) };
             if co::livery::design(&c, &paint).is_some() {
@@ -273,6 +280,10 @@ pub fn act(s: &mut Session, what: &str, args: &Value) -> Option<Result<Value, St
                 .unwrap_or(json!({})))
             }
         }
+        "bus_harvest" => match apply(s, |c| co::fire::harvest(c, id)) {
+            Ok(n) => { s.say(trf("%{n} usable parts recovered.", &[("n", &n.to_string())]), false); Ok(json!({})) }
+            Err(p) => popup(p),
+        },
         "bus_service" => match apply(s, |c| market::service(c, id)) {
             Ok(()) => {
                 let n = c.vehicle(id).map(|v| v.number.clone()).unwrap_or_default();
@@ -283,6 +294,7 @@ pub fn act(s: &mut Session, what: &str, args: &Value) -> Option<Result<Value, St
             Err(p) => popup(p),
         },
         "design_livery" => {
+            if c.vehicle(id).is_some_and(|v| v.fire_damage.is_some()) { return Some(Ok(json!({}))); }
             // (the livery studio is an editor of our game-drawn launcher: the company pays when it
             // is saved there)
             // (`id` a bus of the fleet painted in it, else `file` and `livery` the bus to design

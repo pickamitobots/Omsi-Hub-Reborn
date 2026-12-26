@@ -253,7 +253,7 @@ pub fn sheet(c: &Company, p: &DayPlan, r: &DutyRef, now: i64, trips: &[TripRun])
                     plate: v.plate.clone(),
                     paint: v.house_livery.clone().filter(|h| !h.trim().is_empty()).unwrap_or_else(|| v.livery.clone()),
                 });
-                if !v.held_on(&p.date) {
+                if !v.held_on(&p.date) || v.fire_damage.is_some() {
                     s.hitches.push(Hitch::Bus(Problem::Gone));
                 } else if v.in_workshop(&p.date) {
                     s.hitches.push(Hitch::Bus(Problem::Workshop));

@@ -6166,3 +6166,188 @@ _version: 2
   pt-PT: "mais um autocarro novo até %{next}"
 "Type a year of first registration, as 2015.":
   pt-PT: "Indica um ano de primeira matrícula, por exemplo 2015."
+
+"Burnt — parts donor":
+  pt-PT: "Incendiado — para peças"
+
+"Bus destroyed by fire":
+  pt-PT: "Autocarro destruído por incêndio"
+
+"Bus %{bus} was destroyed by fire. It cannot run again. Keep it at the depot for parts or send it for scrap.":
+  pt-PT: "O autocarro %{bus} foi destruído por um incêndio. Já não pode circular. Mantenha-o na recolha para peças ou envie-o para abate."
+
+"A burnt bus can only be kept for parts or scrapped.":
+  pt-PT: "Um autocarro incendiado só pode ser mantido para peças ou enviado para abate."
+
+"A burnt bus cannot return to service.":
+  pt-PT: "Um autocarro incendiado não pode voltar ao serviço."
+
+"This bus is not a parts donor.":
+  pt-PT: "Este autocarro não se destina a peças."
+
+"No usable parts remain.":
+  pt-PT: "Já não existem peças aproveitáveis."
+
+"Fire date":
+  pt-PT: "Data do incêndio"
+
+"Usable parts":
+  pt-PT: "Peças aproveitáveis"
+
+"Recover usable parts":
+  pt-PT: "Recuperar peças aproveitáveis"
+
+"%{n} usable parts recovered.":
+  pt-PT: "Foram recuperadas %{n} peças aproveitáveis."
+
+"Advanced parking configuration":
+  pt-PT: "Configuração avançada do estacionamento"
+
+"Parking block":
+  pt-PT: "Parque de estacionamento"
+
+"Parking name":
+  pt-PT: "Nome do parque"
+
+"Parking type":
+  pt-PT: "Tipo de estacionamento"
+
+"Straight parking":
+  pt-PT: "Estacionamento em paralelo"
+
+"Diagonal parking":
+  pt-PT: "Estacionamento diagonal"
+
+"Parking use":
+  pt-PT: "Utilização do parque"
+
+"Operational fleet":
+  pt-PT: "Frota operacional"
+
+"Parts donors only":
+  pt-PT: "Apenas veículos para peças"
+
+"Parking surface":
+  pt-PT: "Pavimento do parque"
+
+"Asphalt":
+  pt-PT: "Asfalto"
+
+"Concrete":
+  pt-PT: "Betão"
+
+"Gravel":
+  pt-PT: "Gravilha"
+
+"Save parking":
+  pt-PT: "Guardar parque"
+
+"This parking block does not exist.":
+  pt-PT: "Este parque não existe."
+
+"Invalid parking configuration.":
+  pt-PT: "Configuração do parque inválida."
+
+"This parking block is reserved for parts donors.":
+  pt-PT: "Este parque está reservado a veículos para peças."
+
+"Parts donor":
+  pt-PT: "Veículo para peças"
+
+"Straight parts yard":
+  pt-PT: "Parque de peças em paralelo"
+
+"Diagonal parts yard":
+  pt-PT: "Parque de peças em diagonal"
+
+"Standard building":
+  pt-PT: "Edifício clássico"
+
+"Industrial building":
+  pt-PT: "Edifício industrial"
+
+"Modern building":
+  pt-PT: "Edifício moderno"
+
+"Traditional building":
+  pt-PT: "Edifício tradicional"
+
+"Construction catalogue":
+  pt-PT: "Catálogo de construção"
+
+"Choose construction type":
+  pt-PT: "Escolher tipo de construção"
+
+"Customize module":
+  pt-PT: "Personalizar módulo"
+
+"Customize existing module":
+  pt-PT: "Personalizar um módulo existente"
+
+"Choose module":
+  pt-PT: "Escolher módulo"
+
+"Building name":
+  pt-PT: "Nome do edifício"
+
+"Building designs change appearance, not capacity or operating costs.":
+  pt-PT: "Os estilos de edifício alteram o aspeto, não a capacidade nem os custos de funcionamento."
+
+"No new construction available.":
+  pt-PT: "Nenhuma construção nova disponível."
+
+"Save customization":
+  pt-PT: "Guardar personalização"
+
+"Place in 3D":
+  pt-PT: "Colocar em 3D"
+
+"Build on first free spot":
+  pt-PT: "Construir no primeiro local livre"
+
+"Invalid building design.":
+  pt-PT: "Configuração do edifício inválida."
+
+"This building does not exist.":
+  pt-PT: "Este edifício não existe."
+
+"Edit position in 3D":
+  pt-PT: "Editar posição em 3D"
+
+"Click the yard or use the arrows":
+  pt-PT: "Clica na recolha ou utiliza as setas"
+
+"Apply position":
+  pt-PT: "Aplicar posição"
+
+"Rotation":
+  pt-PT: "Rotação"
+"Drag along axis":
+  pt-PT: "Arrastar ao longo do eixo"
+
+"First-person view":
+  pt-PT: "Vista na primeira pessoa"
+
+"Return to overhead view":
+  pt-PT: "Voltar à vista aérea"
+
+"Walk around the depot":
+  pt-PT: "Explorar a recolha a pé"
+
+"Run":
+  pt-PT: "Correr"
+
+"Move the mouse to look around":
+  pt-PT: "Move o rato para olhar em volta"
+
+"Click the view to look around; drag if the mouse is not captured.":
+  pt-PT: "Clica na vista para olhar em volta; se o rato não for capturado, clica e arrasta."
+
+"Inspect bus":
+  pt-PT: "Inspecionar autocarro"
+
+"Return to entrance":
+  pt-PT: "Voltar à entrada"
+
+"Bus %{bus} withdrawn after fire.":
+  pt-PT: "Autocarro %{bus} retirado de circulação após incêndio."

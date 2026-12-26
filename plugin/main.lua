@@ -22,7 +22,7 @@
 --                         the game to Omsi-Hub's companion server by UDP)
 -- A game without the file functions gets the handshake and the reports in its log instead.
 
-local VERSION = "1.18.5"
+local VERSION = "1.18.6"
 local BRIDGE = 1
 local PANEL = "omsihub"
 
@@ -691,7 +691,7 @@ omsi.every(1, function()
 end)
 -- (the game's traffic for the fleet map: whatever the player drives)
 local traffic = require("traffic")
-traffic.setup(has, external_fleet and fleet.translate or nil)
+traffic.setup(has, external_fleet and fleet.translate or nil, external_fleet and issued() or nil)
 omsi.every(1, function() if calm() then traffic.tick(1, now(), clock()) end end)
 omsi.every(5, live_notices)
 omsi.every(1, companion.alive)

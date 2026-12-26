@@ -242,7 +242,7 @@ pub fn advert_of(c: &Company, vehicle: u32) -> Option<&AdContract> {
 /// The buses that could carry a new advert: the company's, without one, those that run most
 /// first (by their kilometres).
 pub fn free_buses(c: &Company) -> Vec<u32> {
-    let mut v: Vec<&super::model::Vehicle> = c.fleet.iter().filter(|v| v.held_on(&c.date) && advert_of(c, v.id).is_none()).collect();
+    let mut v: Vec<&super::model::Vehicle> = c.fleet.iter().filter(|v| v.held_on(&c.date) && v.fire_damage.is_none() && advert_of(c, v.id).is_none()).collect();
     v.sort_by(|a, b| b.km.total_cmp(&a.km).then(a.id.cmp(&b.id)));
     v.into_iter().map(|v| v.id).collect()
 }
@@ -296,7 +296,7 @@ pub fn sign(c: &mut Company, k: &AdContract) -> Result<u32, &'static str> {
     if c.adverts.taken.contains(&k.offer) {
         return Err("This offer is signed already.");
     }
-    if k.buses.is_empty() || k.buses.iter().any(|id| c.vehicle(*id).is_none_or(|v| !v.held_on(&c.date)) || advert_of(c, *id).is_some()) {
+    if k.buses.is_empty() || k.buses.iter().any(|id| c.vehicle(*id).is_none_or(|v| !v.held_on(&c.date) || v.fire_damage.is_some()) || advert_of(c, *id).is_some()) {
         return Err("The company has too few buses without an advert for this contract.");
     }
     c.adverts.counter += 1;
@@ -342,7 +342,7 @@ pub fn month_end(c: &mut Company) {
         if k.paid_months == 0 && dates::month_of(&k.signed_at) == dates::month_of(&date) {
             continue;
         }
-        let carried = k.buses.iter().filter(|id| c.vehicle(**id).is_some_and(|v| v.held_on(&date))).count() as Cents;
+        let carried = k.buses.iter().filter(|id| c.vehicle(**id).is_some_and(|v| v.held_on(&date) && v.fire_damage.is_none())).count() as Cents;
         let fee = k.per_bus * carried;
         c.book(BookingKind::Advertising, fee, format!("Advert contract {} ({})", k.no, k.advertiser), false);
         if let Some(x) = c.adverts.contracts.iter_mut().find(|x| x.no == k.no) {

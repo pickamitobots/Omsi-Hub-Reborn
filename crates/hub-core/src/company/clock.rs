@@ -852,7 +852,7 @@ pub fn free_buses(c: &Company, s: &DayScript, not: u32, line_name: &str, start: 
         .collect();
     let mut out: Vec<(SpareBus, &super::model::Vehicle)> = Vec::new();
     for v in c.fleet.iter() {
-        if v.id == not || !v.held_on(&s.date) || v.in_workshop(&s.date) || v.condition < 20.0 || morning.contains(&v.id) {
+        if v.id == not || !v.held_on(&s.date) || v.fire_damage.is_some() || v.in_workshop(&s.date) || v.condition < 20.0 || morning.contains(&v.id) {
             continue;
         }
         if s.breaks.iter().any(|x| x.vehicle == v.id && x.at <= end) {

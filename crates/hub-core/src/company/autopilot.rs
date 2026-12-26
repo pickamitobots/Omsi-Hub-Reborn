@@ -416,7 +416,7 @@ fn repairs(c: &mut Company, date: &str, tomorrow: &str) {
     let at_once = (held / 10).max(1);
     let mut busy = c.site.jobs.iter().filter(|j| j.kind == JobKind::Repair).count();
     let mut worn: Vec<(u32, f64, String)> =
-        c.fleet.iter().filter(|v| v.held_on(tomorrow) && v.condition < WORN && !v.in_workshop(tomorrow) && c.site.job_of(v.id).is_none()).map(|v| (v.id, v.condition, v.number.clone())).collect();
+        c.fleet.iter().filter(|v| v.held_on(tomorrow) && v.fire_damage.is_none() && v.condition < WORN && !v.in_workshop(tomorrow) && c.site.job_of(v.id).is_none()).map(|v| (v.id, v.condition, v.number.clone())).collect();
     worn.sort_by(|a, b| a.1.total_cmp(&b.1));
     for (id, _, number) in worn {
         if busy >= at_once {

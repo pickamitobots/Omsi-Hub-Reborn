@@ -73,4 +73,19 @@ assert(p.translate("5","1","5 Markt-Bf",28800)==nil)
 native({})
 p.tick(5,true)
 assert(#c==0, "exact mode leaves native departures to the isolated Chrono timetable")
+
+local alerts = 0
+local p,c,r,native,_,session,fleet = scenario(function(i,s,f,o)
+  f.exact=true
+  f.trips[1].ai_line="rb_ai_42_0"; f.trips[1].ai_tour="rb42_0_1"; f.trips[1].ai_trip=1; f.trips[1].source_trip=3; f.trips[1].vehicle_id=12; f.trips[1].number="31"
+  f.trips[2].ai_line="rb_ai_42_1"; f.trips[2].ai_tour="rb42_1_1"; f.trips[2].ai_trip=1; f.trips[2].source_trip=2; f.trips[2].vehicle_id=13
+  o.ui={toast=function() alerts=alerts+1 end}
+end)
+local _,_,_,vehicle_id = p.translate("5","rb42_0_1",3,28800)
+assert(vehicle_id==12, "traffic carries the exact fleet identity")
+fleet.fire_trips={fleet.trips[1]}
+native({{id=45,line="5",tour="rb42_0_1",departure=28800}, {id=46,line="5",tour="rb42_1_1",departure=32400}})
+p.tick(1,true); p.tick(5,true)
+assert(#r==2 and r[1]==45 and r[2]==45 and alerts==1, "withdraw the affected AI bus and warn once")
+session.at=0; p.tick(5,true); assert(#r==2, "no withdrawal in a stale session")
 print("Reborn fleet Lua smoke tests passed")
