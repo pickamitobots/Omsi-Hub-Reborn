@@ -3,7 +3,10 @@
 Each version of the Omsi-Hub add-on, newest first. The release on GitHub links here. What is
 merged but in no build yet is under Unreleased.
 
-## Unreleased
+## Unreleased — Reborn 1.0.1
+
+- Started development from the published Reborn 1.0.0 Windows and Linux source.
+- Prepare signed updater packages and exact-version Reborn GitHub manifests; exclude upstream releases, drafts, incompatible architectures and unsigned automatic installations. Development builds are not published.
 
 ## 1.2.2
 
