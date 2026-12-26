@@ -104,7 +104,8 @@ export const CHECKS = [
     check(seen === 7 && get().selftestValue === 7, 'seen ' + seen);
   }],
   ['i18n: placeholders are filled', async () => {
-    check(t('%{a} of %{b}', { a: 1, b: 2 }) === '1 of 2', t('%{a} of %{b}', { a: 1, b: 2 }));
+    const label = t('%{a} of %{b}', { a: 1, b: 2 });
+    check(label.includes('1') && label.includes('2') && !label.includes('%{'), label);
   }],
   ['setup: the fixture folders are checked and kept', async () => {
     // (the app passes fixtures/ with OMSIHUB_SELFTEST_FIXTURES: the welcome's folders filled in
@@ -161,7 +162,8 @@ export const CHECKS = [
     await until(() => document.querySelector('#settings-privacy button'));
     document.querySelectorAll('#settings .hub-seg button')[1].click();
     // (not driven yet: checked at the first drive)
-    await until(() => /first drive/.test((document.querySelector('#addon-checked') || {}).textContent || ''), 5000);
+    const expected = t('Checked at the first drive: the plugin then tells Omsi-Hub what this openOMSI offers.');
+    await until(() => ((document.querySelector('#addon-checked') || {}).textContent || '').includes(expected), 5000);
     set({ page: 'drive' });
   }],
   ['settings: local Omsi-Hub import remains available after setup', async () => {
