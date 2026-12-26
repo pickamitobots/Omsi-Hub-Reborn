@@ -433,9 +433,8 @@ export class DepotRenderer {
     if (!this.ok) return;
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
-      this.ok = false;
       // (not when we let it go ourselves: another level, the page left)
-      if (!this.gone) onLost?.();
+      this.fail('WebGL context lost');
     });
     const gl = this.gl;
     this.yard = compile(gl, YARD_VS, YARD_FS);
@@ -634,9 +633,11 @@ export class DepotRenderer {
     if (!this.ok) return false;
     if (this.skins.has(key)) return true;
     const gl = this.gl;
+    try {
     const vao = gl.createVertexArray();
     const buf = gl.createBuffer();
     const inst = gl.createBuffer();
+    if(!vao||!buf||!inst)throw new Error("GPU allocation failed");
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, model.verts, gl.STATIC_DRAW);
@@ -660,7 +661,10 @@ export class DepotRenderer {
     }
     gl.bindVertexArray(null);
     this.skins.set(key,{vao,buf,index,inst,groups,indexed:!!index,instances:0});
+    const error=gl.getError();
+    if(error!==gl.NO_ERROR)throw new Error("GPU model upload error "+error);
     return true;
+    } catch(e){this.fail(e?.message||String(e));return false;}
   }
 
   /** Release buses not present on the yard, and shared texture objects no longer used. */
@@ -671,6 +675,7 @@ export class DepotRenderer {
       if(wanted.has(key))continue;
       gl.deleteVertexArray(k.vao);gl.deleteBuffer(k.buf);gl.deleteBuffer(k.inst);
       if(k.index)gl.deleteBuffer(k.index);
+      if(!k.indexed)for(const g of k.groups)gl.deleteTexture(g.tex);
       this.skins.delete(key);removed=true;
     }
     if(!removed)return;
@@ -954,7 +959,12 @@ export class DepotRenderer {
     this.planned = true;
     requestAnimationFrame(() => {
       this.planned = false;
-      this.frame();
+      if(!this.ok)return;
+      try {
+        this.frame();
+        const error=this.gl.getError();
+        if(error!==this.gl.NO_ERROR)this.fail("WebGL drawing error "+error);
+      } catch(e){this.fail(e?.message||String(e));}
     });
   }
 
@@ -1202,6 +1212,13 @@ export class DepotRenderer {
       gl.activeTexture(gl.TEXTURE0);
     }
     gl.bindVertexArray(null);
+  }
+
+  /** Report a rendering/VRAM failure once; the view recreates the canvas in the next mode. */
+  fail(reason){
+    if(!this.ok||this.gone)return;
+    this.ok=false;
+    this.onLost?.(reason);
   }
 
   /** Let the context go (the page left). */

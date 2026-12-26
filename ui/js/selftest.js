@@ -38,7 +38,7 @@ const DRAWN = {
 };
 
 export const CHECKS = [
-  ['depot: WebGL draws an indexed native exterior with its own texture', async () => {
+  ['depot: WebGL draws native exteriors and classic atlas models', async () => {
     if (!inApp) return;
     const [{DepotRenderer,VIEW},{LEVELS},{Mesh},{palette}] = await Promise.all([
       import('./company/depot3d/renderer.js'),import('./company/depot3d/quality.js'),
@@ -64,9 +64,20 @@ export const CHECKS = [
       view.frame();gl.finish();const error=gl.getError();check(error===gl.NO_ERROR,'WebGL error '+error);
       const px=new Uint8Array(canvas.width*canvas.height*4);gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,px);
       let red=0,opaque=0,peak=[0,0,0,0];for(let i=0;i<px.length;i+=4){if(px[i+3])opaque++;if(px[i]>peak[0])peak=Array.from(px.subarray(i,i+4));if(px[i]>px[i+1]*1.6&&px[i]>px[i+2]*1.6&&px[i]>40)red++;}
-      gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.deleteFramebuffer(fb);gl.deleteRenderbuffer(depth);gl.deleteTexture(color);
       check(red>10,'native repaint pixels: '+red+', opaque: '+opaque+', peak: '+peak.join('/'));
       view.pruneSkins(new Set());check(view.skins.size===0&&view.nativeTextures.size===0,'unused GPU resources kept');
+      // The exact classic format: nonindexed textured hull plus locally generated atlas.
+      const atlas=document.createElement('canvas');atlas.width=atlas.height=2;
+      const ctx=atlas.getContext('2d');ctx.fillStyle='#ff2020';ctx.fillRect(0,0,2,2);
+      const classicVerts=new Float32Array(Array.from(model.indices,i=>Array.from(model.verts.subarray(i*8,i*8+8))).flat());
+      check(view.setSkin('classic',{verts:classicVerts},atlas),'classic model was not uploaded');
+      view.setSkinned(new Map([['classic',new Float32Array([0,0,0,0])]]),true);
+      view.frame();gl.finish();check(gl.getError()===gl.NO_ERROR,'classic model WebGL error');
+      gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,px);
+      red=0;for(let i=0;i<px.length;i+=4)if(px[i]>px[i+1]*1.6&&px[i]>px[i+2]*1.6&&px[i]>40)red++;
+      check(red>10,'classic repaint pixels: '+red);
+      view.pruneSkins(new Set());check(view.skins.size===0,'classic GPU resources kept');
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.deleteFramebuffer(fb);gl.deleteRenderbuffer(depth);gl.deleteTexture(color);
     } finally {view?.destroy();canvas.remove();}
   }],
   ['api: Reborn plays locally without legacy account services', async () => {

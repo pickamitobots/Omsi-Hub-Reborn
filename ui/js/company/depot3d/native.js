@@ -6,6 +6,7 @@ import { reduceExterior } from './reduce.js';
 
 const textures=new Map();
 const MAX_TEXTURES=96;
+export function clearNativeTextureCache(){textures.clear();}
 function sourceTexture(t) {
   // A depot bus occupies tens of screen pixels, not the full game viewport.
   // Keep repaint detail but avoid thousands of full-size vehicle textures in VRAM.
@@ -37,14 +38,15 @@ export async function nativeSkin(file,paint) {
   const model=reduceExterior(exteriorModel(manifest,look,bytes));
   const sources=[...model.textures];
   model.textures=new Map();
-  let missing=0;
+  let missing=0, missingRepaint=0;
   // Bound I/O when a depot has dozens of different installed buses.
   for(let i=0;i<sources.length;i+=4){
     await Promise.all(sources.slice(i,i+4).map(async([id,tex])=>{
       try{model.textures.set(id,await sourceTexture(tex));}
-      catch(_){missing++;}
+      catch(_){missing++;if(tex.ctc)missingRepaint++;}
     }));
   }
+  if(missingRepaint||sources.length>0&&missing===sources.length)throw new Error("installed paint textures unavailable");
   model.missingTextures=missing;
   return model;
 }
