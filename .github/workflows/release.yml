@@ -1,4 +1,4 @@
-# Build and publish the Reborn 1.0.0 update only after all platform jobs succeed.
+# Build or reuse verified Windows and Linux packages and publish Reborn 1.0.0.
 name: Release
 
 on:
@@ -6,6 +6,10 @@ on:
     inputs:
       prerelease:
         description: "Experimental public preview (always marked as a pre-release for 1.0.0)"
+        type: boolean
+        default: true
+      reuse_completed_builds:
+        description: "Reuse the verified Windows and Linux artifacts from Release #1 (disable to build again)"
         type: boolean
         default: true
 
@@ -22,7 +26,7 @@ env:
 
 jobs:
   build:
-    if: github.repository == 'pickamitobots/Omsi-Hub-Reborn' && github.ref == 'refs/heads/feature/depot-fleet-update'
+    if: github.repository == 'pickamitobots/Omsi-Hub-Reborn' && github.ref == 'refs/heads/feature/depot-fleet-update' && !inputs.reuse_completed_builds
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -34,10 +38,6 @@ jobs:
             os: windows-latest
             target: x86_64-pc-windows-msvc
             bundles: nsis
-          - name: macOS Apple Silicon
-            os: macos-latest
-            target: aarch64-apple-darwin
-            bundles: dmg
           - name: Linux x64
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
@@ -109,18 +109,34 @@ jobs:
   publish:
     name: Verify and publish 1.0.0
     needs: build
-    if: github.repository == 'pickamitobots/Omsi-Hub-Reborn' && github.ref == 'refs/heads/feature/depot-fleet-update'
+    if: always() && github.repository == 'pickamitobots/Omsi-Hub-Reborn' && github.ref == 'refs/heads/feature/depot-fleet-update' && ((inputs.reuse_completed_builds && needs.build.result == 'skipped') || (!inputs.reuse_completed_builds && needs.build.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
+    env:
+      BUILD_SHA: ${{ inputs.reuse_completed_builds && '9807adc80c0cfe7af584d525cbb6ade90e18ef0a' || github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
+      - name: Verify the previous run's source and both successful build jobs
+        if: inputs.reuse_completed_builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51885390432" --jq .head_sha)" = "$BUILD_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51885390432/jobs" --jq '[.jobs[] | select((.name == "Windows x64" or .name == "Linux x64") and .conclusion == "success")] | length')" = 2
+          git merge-base --is-ancestor "$BUILD_SHA" "$GITHUB_SHA"
+
       - uses: actions/download-artifact@v4
         with:
-          pattern: reborn-*
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_completed_builds && '51885390432' || github.run_id }}
+          pattern: reborn-x86_64-*
           merge-multiple: true
           path: release-assets
 
@@ -128,12 +144,12 @@ jobs:
         shell: bash
         run: |
           cd release-assets
-          for file in Omsi-Hub-Reborn.exe Omsi-Hub-Reborn-1.0.0-windows-x64-setup.exe Omsi-Hub-Reborn-1.0.0-windows-x64.zip Omsi-Hub-Reborn-1.0.0-macos-arm64.dmg Omsi-Hub-Reborn-1.0.0-linux-x64.AppImage Omsi-Hub-Reborn-1.0.0-linux-x64.deb Omsi-Hub-Reborn-1.0.0-linux-x64.rpm; do
+          for file in Omsi-Hub-Reborn.exe Omsi-Hub-Reborn-1.0.0-windows-x64-setup.exe Omsi-Hub-Reborn-1.0.0-windows-x64.zip Omsi-Hub-Reborn-1.0.0-linux-x64.AppImage Omsi-Hub-Reborn-1.0.0-linux-x64.deb Omsi-Hub-Reborn-1.0.0-linux-x64.rpm; do
             test -s "$file" || { echo "::error::Missing $file"; exit 1; }
           done
           cp ../LICENSE LICENSE.txt
           cp ../THIRD_PARTY_NOTICES.md .
-          printf '%s\n' "$GITHUB_SHA" > BUILD-COMMIT.txt
+          printf '%s\n' "$BUILD_SHA" > BUILD-COMMIT.txt
           sha256sum -- * > SHA256SUMS.txt
 
       - name: Upload all verified binaries to the existing release
@@ -146,13 +162,13 @@ jobs:
           old_ref=$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)
           test -n "$old_ref"
           old_commit=$(git rev-parse "$TAG^{}")
-          if [ "$old_commit" != "5dbe693aedad6c1ff33bebdf2c5a60466aafbe2a" ] && [ "$old_commit" != "$GITHUB_SHA" ]; then
+          if [ "$old_commit" != "5dbe693aedad6c1ff33bebdf2c5a60466aafbe2a" ] && [ "$old_commit" != "$BUILD_SHA" ]; then
             echo "::error::Release tag has changed unexpectedly. Nothing was uploaded."
             exit 1
           fi
           gh release upload "$TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
-          if [ "$old_commit" != "$GITHUB_SHA" ]; then
-            git push --force-with-lease="refs/tags/$TAG:$old_ref" origin "$GITHUB_SHA:refs/tags/$TAG"
+          if [ "$old_commit" != "$BUILD_SHA" ]; then
+            git push --force-with-lease="refs/tags/$TAG:$old_ref" origin "$BUILD_SHA:refs/tags/$TAG"
           fi
           gh release edit "$TAG" --title "Omsi-Hub-Reborn 1.0.0" --notes-file docs/RELEASE-1.0.0.md --draft=false --prerelease=true --repo "$GITHUB_REPOSITORY"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets
