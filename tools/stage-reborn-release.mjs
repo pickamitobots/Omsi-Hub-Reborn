@@ -4,7 +4,6 @@ import path from 'node:path';
 const target = process.argv[2];
 const spec = {
   'x86_64-pc-windows-msvc': ['nsis'],
-  'aarch64-apple-darwin': ['dmg'],
   'x86_64-unknown-linux-gnu': ['appimage', 'deb', 'rpm'],
 }[target];
 if (!spec) throw new Error('Unsupported target: ' + target);
@@ -23,9 +22,16 @@ function copy(src, dest) {
   if (!fs.statSync(src).isFile() || !fs.statSync(src).size) throw new Error('Missing or empty file: ' + src);
   fs.copyFileSync(src, dest);
 }
-const base = 'Omsi-Hub-Reborn-1.0.0-';
+const {version} = JSON.parse(fs.readFileSync('app/tauri.conf.json', 'utf8'));
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid release version: ' + version);
+const base = `Omsi-Hub-Reborn-${version}-`;
+const signed = process.argv.includes('--signed');
+function copyUpdater(src, dest) {
+  copy(src, dest);
+  if (signed) copy(src + '.sig', dest + '.sig');
+}
 if (target === 'x86_64-pc-windows-msvc') {
-  copy(one(path.join(bundle, 'nsis'), '.exe'), path.join(dist, base + 'windows-x64-setup.exe'));
+  copyUpdater(one(path.join(bundle, 'nsis'), '.exe'), path.join(dist, base + 'windows-x64-setup.exe'));
   const exe = path.join(release, 'Omsi-Hub-Reborn.exe');
   copy(exe, path.join(dist, 'Omsi-Hub-Reborn.exe'));
   const portable = path.resolve('dist-portable');
@@ -33,11 +39,13 @@ if (target === 'x86_64-pc-windows-msvc') {
   copy(exe, path.join(portable, 'Omsi-Hub-Reborn.exe'));
   for (const notice of ['LICENSE','THIRD_PARTY_NOTICES.md']) copy(notice, path.join(portable, notice));
   fs.writeFileSync(path.join(portable, 'README.txt'),
-    'Omsi-Hub-Reborn 1.0.0 - Windows portable preview\nExtract all files to a new folder and run Omsi-Hub-Reborn.exe. Requires your original OMSI 2 and a separately installed openOMSI (0.3.62 or newer recommended for company traffic). Back up your existing saves before importing them. No original game content or independent game runtime is included.\n');
-} else if (target === 'aarch64-apple-darwin') {
-  copy(one(path.join(bundle, 'dmg'), '.dmg'), path.join(dist, base + 'macos-arm64.dmg'));
+    `Omsi-Hub-Reborn ${version} - Windows portable preview\nExtract all files to a new folder and run Omsi-Hub-Reborn.exe. Requires your original OMSI 2 and a separately installed openOMSI (0.3.62 or newer recommended for company traffic). Back up your existing saves before importing them. No original game content or independent game runtime is included.\n`);
 } else {
-  for (const [dir, ext] of [['appimage','AppImage'],['deb','deb'],['rpm','rpm']])
-    copy(one(path.join(bundle, dir), '.' + ext), path.join(dist, base + 'linux-x64.' + ext));
+  for (const [dir, ext] of [['appimage','AppImage'],['deb','deb'],['rpm','rpm']]) {
+    const src = one(path.join(bundle, dir), '.' + ext);
+    const dest = path.join(dist, base + 'linux-x64.' + ext);
+    if (ext === 'AppImage') copyUpdater(src, dest);
+    else copy(src, dest);
+  }
 }
 console.log('Staged', fs.readdirSync(dist));
