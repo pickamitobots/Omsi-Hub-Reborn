@@ -7,7 +7,7 @@ import { nativeSkin } from './native.js';
 const skins=new Map();
 const queue=[];
 let loading=0;
-const LIMIT=2;
+const LIMIT=1;
 export const skinKey=(file,paint)=>`${file}|${paint||''}`;
 export function skinState(file,paint){return skins.get(skinKey(file,paint));}
 

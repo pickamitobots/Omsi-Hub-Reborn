@@ -2,11 +2,14 @@
 import { call, waitNoMore } from '../../api.js';
 import { fetchBytes } from '../../hub/bus3d/urls.js';
 import { exteriorModel } from './exterior.js';
+import { reduceExterior } from './reduce.js';
 
 const textures=new Map();
-const MAX_TEXTURES=128;
+const MAX_TEXTURES=96;
 function sourceTexture(t) {
-  const limit=t.ctc?1024:512;
+  // A depot bus occupies tens of screen pixels, not the full game viewport.
+  // Keep repaint detail but avoid thousands of full-size vehicle textures in VRAM.
+  const limit=t.ctc?512:128;
   const skip=Math.max(0,Math.ceil(Math.log2(Math.max(t.w||1,t.h||1)/limit)));
   const key=t.id;
   let p=textures.get(key);
@@ -31,7 +34,7 @@ export async function nativeSkin(file,paint) {
   const {manifest,look}=await open;
   if(!manifest?.pack)throw new Error('no installed bus model');
   const bytes=await fetchBytes('b3d_pack',{id:manifest.pack});
-  const model=exteriorModel(manifest,look,bytes);
+  const model=reduceExterior(exteriorModel(manifest,look,bytes));
   const sources=[...model.textures];
   model.textures=new Map();
   let missing=0;

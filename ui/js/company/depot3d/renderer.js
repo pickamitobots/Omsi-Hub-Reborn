@@ -631,7 +631,8 @@ export class DepotRenderer {
 
   /** Upload the installed bus's exterior vertices and indices, sharing its original textures. */
   setSkin(key, model, image) {
-    if (!this.ok || this.skins.has(key)) return;
+    if (!this.ok) return false;
+    if (this.skins.has(key)) return true;
     const gl = this.gl;
     const vao = gl.createVertexArray();
     const buf = gl.createBuffer();
@@ -659,6 +660,22 @@ export class DepotRenderer {
     }
     gl.bindVertexArray(null);
     this.skins.set(key,{vao,buf,index,inst,groups,indexed:!!index,instances:0});
+    return true;
+  }
+
+  /** Release buses not present on the yard, and shared texture objects no longer used. */
+  pruneSkins(wanted) {
+    if(!this.ok||!this.skins.size)return;
+    const gl=this.gl;let removed=false;
+    for(const [key,k] of this.skins){
+      if(wanted.has(key))continue;
+      gl.deleteVertexArray(k.vao);gl.deleteBuffer(k.buf);gl.deleteBuffer(k.inst);
+      if(k.index)gl.deleteBuffer(k.index);
+      this.skins.delete(key);removed=true;
+    }
+    if(!removed)return;
+    const used=new Set([...this.skins.values()].flatMap(k=>k.groups.flatMap(g=>[g.tex,g.maskTex])));
+    for(const [id,tex] of this.nativeTextures)if(!used.has(tex)){gl.deleteTexture(tex);this.nativeTextures.delete(id);}
   }
 
   /** Texture bytes decoded from the installed DDS/TGA/etc, not an image of the bus. */

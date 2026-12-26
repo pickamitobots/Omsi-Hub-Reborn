@@ -53,7 +53,7 @@ const ICONS = { parking: 'local_parking', workshop: 'construction', wash: 'water
 
 const still = () => document.documentElement.classList.contains('hub-still');
 
-export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placing, onPlaced, flat, moving, onMove, onCancelMove }) {
+export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placing, onPlaced, flat, moving, onMove, onCancelMove, retryLow }) {
   const canvas = useRef(null);
   const tags = useRef(null);
   const r = useRef(null);
@@ -61,7 +61,12 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
   const drag = useRef(null);
   const [under, setUnder] = useState(null);
   const [quality, setQuality] = useState(chosenQuality);
-  const [level, setLevel] = useState(() => levelOf(chosenQuality()));
+  const [level, setLevel] = useState(() => {
+    if(retryLow)return 'low';
+    const q=chosenQuality(),l=levelOf(q);
+    // Large fleets using native models start with a smaller shadow map and framebuffer.
+    return q==='auto'&&p.parked?.length>50&&l==='high'?'medium':l;
+  });
   const [menu, setMenu] = useState(false);
   const [, setBuilt] = useState(0);
   const [ghost, setGhost] = useState(null);
@@ -90,11 +95,15 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
   useEffect(() => {
     const el = canvas.current;
     const slow = () => auto.current && level !== 'low' && setLevel(stepDown(level));
-    const view = new DepotRenderer(el, LEVELS[level], { onFrame: (vp, cw, ch) => placeTags(vp, cw, ch), onSlow: slow, onLost: () => onFail?.() });
-    if (!view.ok) {
-      onFail?.();
-      return undefined;
-    }
+    const failed = reason => {
+      console.warn('Depot 3D:',reason);
+      if(level!=='low'){setLevel('low');return;}
+      onFail?.(reason);
+    };
+    let view;
+    try { view = new DepotRenderer(el, LEVELS[level], { onFrame: (vp, cw, ch) => placeTags(vp, cw, ch), onSlow: slow, onLost: () => failed('WebGL context lost') }); }
+    catch(e){failed(e?.message||String(e));return undefined;}
+    if (!view.ok) {failed('WebGL2 unavailable');return undefined;}
     r.current = view;
     view.setBusModel(busMesh(pal));
     if (LEVELS[level].staff) view.setPersonModel(personMesh());
@@ -259,17 +268,6 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
     if (!view || !s) return;
     const come = modelReady.current;
     const own = new Map();
-    for (const b of s.buses) {
-      const k = skin(b.file, b.paint, come);
-      if (!k) continue;
-      const key = skinKey(b.file, b.paint);
-      view.setSkin(key, k.model, k.image);
-      // (its own length and height: the ring and the pointer go by them)
-      b.len = k.model.length;
-      b.height = k.model.height;
-      b.width = k.model.width;
-      own.set(b.id, key);
-    }
     // (each where it is now: on its way, in its place, or not on the yard - out on its tours)
     const now = performance.now() / 1000;
     const list = [];
@@ -280,6 +278,20 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
       if (d && pose === undefined) drives.current.delete(b.id);
       if (pose) list.push({ ...b, ...pose });
       else if (pose === undefined && !b.out) list.push(b);
+    }
+    // Only the vehicles actually drawn require GPU resources. Vehicles out on their
+    // duties must not load dozens of unused models into the depot's WebGL context.
+    const wanted=new Set(list.map(b=>skinKey(b.file,b.paint)));
+    view.pruneSkins(wanted);
+    for (const b of list) {
+      const k = skin(b.file, b.paint, come);
+      if (!k) continue;
+      const key = skinKey(b.file, b.paint);
+      if(!view.setSkin(key, k.model, k.image)) continue;
+      b.len = k.model.length;
+      b.height = k.model.height;
+      b.width = k.model.width;
+      own.set(b.id, key);
     }
     shown.current = list;
     const states = { picked: selected, hover: under };
@@ -516,8 +528,8 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
   };
   const tip = under && s?.buses.find((b) => b.id === under);
   const modelState = tip && skinState(tip.file,tip.paint);
-  const nativeCount = s?.buses.filter(b=>skinState(b.file,b.paint)?.state==="ready").length || 0;
-  const failedCount = s?.buses.filter(b=>skinState(b.file,b.paint)?.state==="failed").length || 0;
+  const nativeCount = shown.current.filter(b=>skinState(b.file,b.paint)?.state==="ready").length;
+  const failedCount = shown.current.filter(b=>skinState(b.file,b.paint)?.state==="failed").length;
   const card = sel && s?.picks.find((o) => o.id === sel);
   const hint = moving ? tr("Click a parking space or another bus to swap places") : placing ? tr('Click to put it down, R to turn it, Esc to stop') : flat ? tr('Drag to move, scroll to zoom') : tr('Drag to turn, right-drag to move, scroll to zoom');
   return html`<div class="cm-plan cm-plan3d" data-buses=${s ? s.buses.length : 0} data-people=${crowd.current} data-native=${nativeCount} data-fallback=${failedCount} style=${`width:${w}px;height:${h}px`}>
@@ -561,6 +573,6 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
         setMenu(false);
       }}><span>${tr(label)}<small>${q === 'auto' ? tr(NAMES[level]) : tr(under)}</small></span>${q === quality && html`<${Icon} name="check" size=${16} />`}</button>`)}
     </div>`}
-    ${!placing && html`<div class="dp-hint">${hint} · ${tr("Original models")} ${nativeCount}/${s?.buses.length||0}${failedCount?" · "+failedCount+" "+tr("Unavailable"):""}</div>`}
+    ${!placing && html`<div class="dp-hint">${hint} · ${tr("Original models")} ${nativeCount}/${shown.current.length}${failedCount?" · "+failedCount+" "+tr("Unavailable"):""}</div>`}
   </div>`;
 }

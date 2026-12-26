@@ -48,8 +48,8 @@ export function DepotPage() {
     const ph = Math.max(0, H - fh - 12 - 58 - (movingBus ? 38 : 0));
     const names = Object.fromEntries(v.build.rows.map((a) => [a.key, { label: a.label, icon: a.icon }]));
     const pick = (id) => setUi('depot', { selected: st.selected === id ? null : id, moving: false });
-    const views = st.no3d ? [['2d', tr('Plan')], ['dash', tr('Dashboard')]] : [['3d', tr('3D')], ['2d', tr('2D')], ['dash', tr('Dashboard')]];
-    const tools = html`<${Seg} value=${st.view} options=${views} onChange=${(view) => setUi('depot', { view, placing: null })} style=${`height:26px;width:${st.no3d ? 170 : 200}px`} />`;
+    const views = [['3d', tr(st.no3d ? 'Retry 3D' : '3D')], ['2d', tr('2D')], ['dash', tr('Dashboard')]];
+    const tools = html`<${Seg} value=${st.view} options=${views} onChange=${(view) => setUi('depot', { view, placing: null, ...(view==='3d'?{no3d:false,retryLow:!!st.no3d}: {}) })} style="height:26px;width:230px" />`;
     const dash = st.view === 'dash' && v.dashboard;
     const moveTo = async (bay) => { if (!movingBus || !bay) return; const done = await actMore('depot_move_bus', { id: movingBus.id, module: bay.module, slot: bay.slot }); if(done?.ok) setUi('depot',{moving:false}); };
     body = html`
@@ -59,7 +59,7 @@ export function DepotPage() {
         ${dash
           ? html`<${Dashboard} d=${v.dashboard} w=${pw} h=${ph} hover=${st.hover} />`
           : !st.no3d && ph >= 120 && v.plan.layout
-          ? html`<${Depot3D} p=${v.plan} names=${names} w=${pw} h=${ph} selected=${st.selected} hover=${st.hover} onPick=${pick} onFail=${() => setUi('depot', { no3d: true, placing: null })} placing=${st.placing} onPlaced=${() => setUi('depot', { placing: null })} flat=${st.view === '2d'} moving=${!!movingBus && !!st.moving} onMove=${moveTo} onCancelMove=${()=>setUi("depot",{moving:false})} />`
+          ? html`<${Depot3D} p=${v.plan} retryLow=${st.retryLow} names=${names} w=${pw} h=${ph} selected=${st.selected} hover=${st.hover} onPick=${pick} onFail=${(reason) => setUi('depot', { no3d: true, view:'2d', placing: null, graphicsError:reason })} placing=${st.placing} onPlaced=${() => setUi('depot', { placing: null })} flat=${st.view === '2d'} moving=${!!movingBus && !!st.moving} onMove=${moveTo} onCancelMove=${()=>setUi("depot",{moving:false})} />`
           : html`<${Plan} p=${v.plan} w=${pw} h=${ph} selected=${st.selected} />`}
       </${Section}>
       <${Section} title=${v.build.title} style=${box(rx, 0, rw, bh)}><${Build} b=${v.build} land=${v.plan.layout?.land} look=${v.plan.look} place=${!st.no3d && !!v.plan.layout} placing=${st.placing} open=${st.open} /></${Section}>

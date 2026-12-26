@@ -38,6 +38,37 @@ const DRAWN = {
 };
 
 export const CHECKS = [
+  ['depot: WebGL draws an indexed native exterior with its own texture', async () => {
+    if (!inApp) return;
+    const [{DepotRenderer,VIEW},{LEVELS},{Mesh},{palette}] = await Promise.all([
+      import('./company/depot3d/renderer.js'),import('./company/depot3d/quality.js'),
+      import('./company/depot3d/mesh.js'),import('./company/depot3d/palette.js')]);
+    const canvas=document.createElement('canvas');canvas.style.cssText='position:absolute;left:-1000px;top:0;width:320px;height:240px';
+    document.body.append(canvas);let view;
+    try{
+      view=new DepotRenderer(canvas,LEVELS.low);
+      check(view.ok,'WebGL2 unavailable');
+      const gl=view.gl,pal=palette(),yard=new Mesh();yard.flat(-20,-20,20,20,0,pal.asphalt);
+      view.setYard(yard,{x0:-20,z0:-20,x1:20,z1:20},pal);view.resize(320,240);view.aim({...VIEW,tx:0,tz:0},true);
+      const model={native:true,verts:new Float32Array([-1.2,3,-6,0,1,0,0,0,-1.2,3,6,0,1,0,0,1,1.2,3,6,0,1,0,1,1,1.2,3,-6,0,1,0,1,0]),indices:new Uint32Array([0,1,2,0,2,3]),groups:[{first:0,count:6,tex:'red',mask:'mask',maskAlpha:true,tint:[1,1,1],cutoff:0.34,alpha:1,glass:false,clamp:true}],textures:new Map([['red',{w:1,h:1,pixels:new Uint8Array([255,30,30,255])}],['mask',{w:1,h:1,pixels:new Uint8Array([255,255,255,255])}]])};
+      check(view.setSkin('original',model),'native model was not uploaded');
+      view.setSkinned(new Map([['original',new Float32Array([0,0,0,0])]]),true);
+      // An explicit framebuffer makes the pixel check independent of WebView's hidden-window
+      // compositor. Low quality does not rebind the default framebuffer for a shadow pass.
+      const fb=gl.createFramebuffer(),color=gl.createTexture(),depth=gl.createRenderbuffer();
+      gl.bindTexture(gl.TEXTURE_2D,color);gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,canvas.width,canvas.height);
+      gl.bindRenderbuffer(gl.RENDERBUFFER,depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,canvas.width,canvas.height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,color,0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
+      check(gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE,'incomplete test framebuffer');
+      view.frame();gl.finish();const error=gl.getError();check(error===gl.NO_ERROR,'WebGL error '+error);
+      const px=new Uint8Array(canvas.width*canvas.height*4);gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,px);
+      let red=0,opaque=0,peak=[0,0,0,0];for(let i=0;i<px.length;i+=4){if(px[i+3])opaque++;if(px[i]>peak[0])peak=Array.from(px.subarray(i,i+4));if(px[i]>px[i+1]*1.6&&px[i]>px[i+2]*1.6&&px[i]>40)red++;}
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.deleteFramebuffer(fb);gl.deleteRenderbuffer(depth);gl.deleteTexture(color);
+      check(red>10,'native repaint pixels: '+red+', opaque: '+opaque+', peak: '+peak.join('/'));
+      view.pruneSkins(new Set());check(view.skins.size===0&&view.nativeTextures.size===0,'unused GPU resources kept');
+    } finally {view?.destroy();canvas.remove();}
+  }],
   ['api: Reborn plays locally without legacy account services', async () => {
     if (!inApp) return;
     const state = await call('ol_state');

@@ -1226,3 +1226,5 @@ _version: 2
   pt-PT: "Sair"
 "Permanently scrap this bus? It leaves the fleet and its future roster assignments without any sale proceeds. This cannot be undone.":
   pt-PT: "Enviar definitivamente este autocarro para a sucata? Será retirado da frota e das atribuições futuras das escalas, sem receita de venda. Esta ação não pode ser anulada."
+"Retry 3D":
+  pt-PT: "Tentar 3D"
