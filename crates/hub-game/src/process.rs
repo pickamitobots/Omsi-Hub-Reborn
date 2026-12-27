@@ -135,8 +135,23 @@ pub fn unblock(_exe: &Path) {}
 
 /// openOMSI at `exe` started with `spec`.
 pub fn start(exe: &Path, spec: &LaunchSpec) -> Result<Game, StartError> {
+    start_with_log(exe, spec, None)
+}
+
+/// Optionally retain a single session's local engine diagnostics, so a stopped
+/// plugin or a failed AI model load can be diagnosed without a second run.
+pub fn start_with_log(exe: &Path, spec: &LaunchSpec, log_path: Option<&Path>) -> Result<Game, StartError> {
     // (the spec checked before the program is touched: a bad drive says so on every system)
-    let cmd = command(exe, spec).map_err(StartError::Spec)?;
+    let mut cmd = command(exe, spec).map_err(StartError::Spec)?;
+    if let Some(path) = log_path {
+        // The game writes directly to a file, not a pipe that could fill/block.
+        // If a diagnostic file is unavailable, still let the player drive.
+        if let Ok(file) = std::fs::File::create(path) {
+            if let Ok(other) = file.try_clone() {
+                cmd.stdout(Stdio::from(file)).stderr(Stdio::from(other));
+            }
+        }
+    }
     ensure_executable(exe).map_err(StartError::Io)?;
     unblock(exe);
     Game::spawn(cmd, exe).map_err(StartError::of_io)

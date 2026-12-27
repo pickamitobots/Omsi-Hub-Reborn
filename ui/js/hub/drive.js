@@ -77,7 +77,10 @@ export function watchGame() {
   });
   // (any drive started - a shift, a tour, a free drive, a company's duty: its live dashboard,
   // hub/dash.js; and one that runs already as the launcher opens)
-  on('game-started', (p) => running(p?.mode));
+  on('game-started', (p) => {
+    running(p?.mode);
+    if (p?.fallback) toast(t('The Reborn engine could not start. Using installed openOMSI instead.'), 'error');
+  });
   call('hub_game_state')
     .then((g) => g?.running && !S.game?.running && running())
     .catch(() => {});

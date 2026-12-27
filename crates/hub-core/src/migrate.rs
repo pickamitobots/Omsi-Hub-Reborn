@@ -26,6 +26,7 @@ pub const FOLDERS: &[&str] = &["companies", "careers", "trips", "lines", "depots
 pub const TREES: &[&str] = &["liveries"];
 pub const FILES: &[&str] = &[
     "hidden-drivers.txt",
+    "drivers.json",
     "bus-fonts.json",
     "bus-options.json",
     "vehicle-classes.json",
@@ -36,10 +37,11 @@ pub const FILES: &[&str] = &[
     "rosterflow-tour.json",
     "launcher.json",
     "settings.cfg",
+    "settings.json",
 ];
 
 /// The files of [`FILES`] that are read into the settings, not copied.
-pub const READ_ONLY: &[&str] = &["launcher.json", "settings.cfg"];
+pub const READ_ONLY: &[&str] = &["launcher.json", "settings.cfg", "settings.json"];
 
 /// Omsi-Hub's own keys of the old game's `settings.cfg` that the new app still uses (the rest
 /// are openOMSI's, or of what the new app has no more), taken into the settings with their
@@ -118,6 +120,40 @@ impl Found {
 /// The environment variable that points the old data folder elsewhere (the tests and the
 /// selftest, with a fixture: `fixtures/old-openomsi`).
 pub const OLD_FOLDER_ENV: &str = "OMSIHUB_OLD_DATA_DIR";
+/// A separate override for the normal (standalone) Omsi-Hub installation.
+pub const NORMAL_FOLDER_ENV: &str = "OMSIHUB_NORMAL_DATA_DIR";
+
+/// The standalone Omsi-Hub 1.2.x data folder, not Reborn's data folder.
+pub fn normal_folder() -> PathBuf {
+    std::env::var_os(NORMAL_FOLDER_ENV).filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| crate::paths::system_data_dir().with_file_name("Omsi-Hub"))
+}
+
+/// Select the requested source, or prefer standalone Omsi-Hub when it has local saves.
+pub fn source(requested: Option<&str>) -> Result<(&'static str, Found), String> {
+    let data = crate::paths::data_dir();
+    let safe_scan = |folder: PathBuf| {
+        if folder == data || folder.canonicalize().ok().zip(data.canonicalize().ok()).is_some_and(|(a, b)| a == b) {
+            Found { folder, ..Default::default() }
+        } else {
+            scan(&folder)
+        }
+    };
+    match requested {
+        Some("normal") => Ok(("normal", safe_scan(normal_folder()))),
+        Some("legacy") => Ok(("legacy", safe_scan(old_folder()))),
+        None => {
+            // The original override remains authoritative for legacy fixture tests.
+            if std::env::var_os(OLD_FOLDER_ENV).is_none() {
+                let f = safe_scan(normal_folder());
+                if !f.is_empty() {
+                    return Ok(("normal", f));
+                }
+            }
+            Ok(("legacy", safe_scan(old_folder())))
+        }
+        _ => Err("Unknown import source".into()),
+    }
+}
 
 /// The old data folder: `~/.openomsi` - in the home folder on Windows, macOS and Linux alike
 /// (the old Omsi-Hub kept it there on every system); [`OLD_FOLDER_ENV`] when it is set.
@@ -138,10 +174,19 @@ pub fn scan(old: &Path) -> Found {
     }
     for dir in FOLDERS {
         let Ok(entries) = std::fs::read_dir(old.join(dir)) else { continue };
-        let mut names: Vec<(String, u64)> = entries.flatten().filter_map(|e| Some((e.file_name().to_string_lossy().into_owned(), e.metadata().ok().filter(|m| m.is_file())?.len()))).collect();
+        let mut names: Vec<(String, u64)> = entries
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.ends_with(".part") || name.ends_with(".tmp") || e.file_type().ok()?.is_symlink() {
+                    return None;
+                }
+                Some((name, e.metadata().ok().filter(|m| m.is_file())?.len()))
+            })
+            .collect();
         names.sort();
         for (name, bytes) in names {
-            if *dir == "companies" && name.ends_with(".json") && !name.contains(".live") && !name.contains(".inbox") && !name.contains(".liveplan") {
+            if *dir == "companies" && company_id(&name).is_some_and(|id| name == format!("{id}.json")) {
                 found.companies.push(name.trim_end_matches(".json").to_string());
             }
             if *dir == "careers" && name.ends_with(".json") {
@@ -165,6 +210,9 @@ fn tree(dir: &Path, rel: &str, out: &mut Vec<(String, u64)>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
+        if e.file_type().is_ok_and(|t| t.is_symlink()) {
+            continue;
+        }
         let Ok(m) = e.metadata() else { continue };
         if m.is_dir() {
             tree(&e.path(), &format!("{rel}/{name}"), out);
@@ -187,6 +235,8 @@ pub struct Preview {
     pub settings: Vec<String>,
     pub language: Option<String>,
     pub driver: Option<String>,
+    /// Local profile names, including owners of imported companies.
+    pub profiles: Vec<String>,
     /// All the files, and their size.
     pub files: usize,
     pub bytes: u64,
@@ -202,14 +252,21 @@ pub fn preview(found: &Found) -> Preview {
         serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v.get("name").and_then(|n| n.as_str()).map(str::to_string)).unwrap_or_else(|| id.to_string())
     };
     let cfg = found.items.iter().any(|i| i.path == "settings.cfg").then(|| std::fs::read_to_string(found.folder.join("settings.cfg")).unwrap_or_default());
+    let normal = found.items.iter().any(|i| i.path == "settings.json").then(|| standalone_settings(&found.folder.join("settings.json")));
+    let driver = normal.as_ref().and_then(|s| s.driver.clone()).or_else(|| found.items.iter().any(|i| i.path == "launcher.json").then(|| driver_of(&found.folder.join("launcher.json"))).flatten());
+    let profiles = profile_names(found, driver.as_deref());
     Preview {
         companies: found.companies.iter().map(|id| (id.clone(), name_of(id))).collect(),
         careers: found.careers.clone(),
         lines: under("lines", ".json"),
         depots: under("depots", ".hof"),
-        settings: cfg.as_deref().map(|t| own_settings(t).into_iter().map(|(k, _)| k).collect()).unwrap_or_default(),
-        language: cfg.as_deref().and_then(language_of),
-        driver: found.items.iter().any(|i| i.path == "launcher.json").then(|| driver_of(&found.folder.join("launcher.json"))).flatten(),
+        settings: normal
+            .as_ref()
+            .map(|s| s.settings.iter().map(|(k, _)| k.clone()).collect())
+            .unwrap_or_else(|| cfg.as_deref().map(|t| own_settings(t).into_iter().map(|(k, _)| k).collect()).unwrap_or_default()),
+        language: normal.as_ref().and_then(|s| s.language.clone()).or_else(|| cfg.as_deref().and_then(language_of)),
+        driver,
+        profiles,
         files: found.items.iter().filter(|i| !READ_ONLY.contains(&i.path.as_str())).count(),
         bytes: found.items.iter().map(|i| i.bytes).sum(),
     }
@@ -233,7 +290,7 @@ pub struct Imported {
 /// Copy what [`scan`] found into Omsi-Hub's data folder, and take the driver and Omsi-Hub's
 /// settings over (see the module's text). The number of files copied. The settings are marked
 /// `migrated`: the setup does not ask again.
-pub fn import(found: &Found) -> Result<usize, String> {
+pub fn import(found: &Found) -> Result<Imported, String> {
     let done = import_into(found, &crate::paths::data_dir())?;
     let mut s = crate::settings::Settings::load();
     if let Some(d) = &done.driver {
@@ -245,15 +302,82 @@ pub fn import(found: &Found) -> Result<usize, String> {
     if let Some(l) = done.language.as_ref().filter(|_| s.language.is_empty()) {
         s.language = l.clone();
     }
+    // Profiles without an ODR or session still need to appear in the local picker.
+    let mut profiles: Vec<String> = s.other.get("imported_profiles").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    for name in profile_names(found, done.driver.as_deref()) {
+        if !profiles.iter().any(|p| p.eq_ignore_ascii_case(&name)) {
+            profiles.push(name);
+        }
+    }
+    s.other.insert("imported_profiles".into(), serde_json::json!(profiles));
     s.migrated = true;
     s.save().map_err(|e| format!("{}: {e}", crate::settings::Settings::path().display()))?;
     crate::log_line(&format!("migrate: {} files of {} copied, {} kept", done.copied.len(), found.folder.display(), done.kept.len()));
-    Ok(done.copied.len())
+    Ok(done)
+}
+
+fn company_id(name: &str) -> Option<&str> {
+    for suffix in [".drive.liveplan.json", ".liveplan.json", ".inbox.json", ".live.jsonl", ".orders.jsonl", ".json"] {
+        if let Some(id) = name.strip_suffix(suffix) {
+            return Some(id);
+        }
+    }
+    name.strip_suffix(".taken").and_then(|s| s.rsplit_once(".live-").map(|(id, _)| id))
+}
+
+/// Preserve all related files of existing companies, even if an individual sidecar is missing.
+pub fn company_conflicts(found: &Found, data: &Path) -> Vec<String> {
+    found.companies.iter().filter(|id| data.join("companies").join(format!("{id}.json")).exists()).cloned().collect()
+}
+
+fn profile_names(found: &Found, driver: Option<&str>) -> Vec<String> {
+    let mut names = Vec::<String>::new();
+    let mut add = |name: &str| {
+        let n = name.trim();
+        if !n.is_empty() && !names.iter().any(|p| p.eq_ignore_ascii_case(n)) {
+            names.push(n.to_owned());
+        }
+    };
+    if let Some(d) = driver {
+        add(d);
+    }
+    for (folder, ids, key) in [("companies", &found.companies, "profile"), ("careers", &found.careers, "driver")] {
+        for id in ids {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(found.folder.join(folder).join(format!("{id}.json"))).unwrap_or_default()) {
+                if let Some(n) = v.get(key).and_then(|v| v.as_str()) {
+                    add(n);
+                }
+            }
+        }
+    }
+    names.sort_by_key(|s| s.to_lowercase());
+    names
+}
+
+/// Only import standalone settings on an explicit allowlist. Never copy account IDs,
+/// credentials, online/cloud state, setup flags, or the user's existing Reborn paths.
+fn standalone_settings(path: &Path) -> Imported {
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+    Imported {
+        driver: v.get("driver").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
+        settings: OWN_KEYS
+            .iter()
+            .filter(|(k, _)| !matches!(*k, "welcome_done" | "update_check" | "update_auto" | "update_notify"))
+            .filter_map(|(k, kind)| {
+                let value = v.get(k)?;
+                let raw = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
+                own_setting(*kind, &raw).map(|val| (k.to_string(), val))
+            })
+            .collect(),
+        language: v.get("language").and_then(|v| v.as_str()).and_then(|s| language_of(&format!("language={s}"))),
+        ..Default::default()
+    }
 }
 
 /// [`import`] into the data folder `data` (the settings it would take are said, not written).
 pub fn import_into(found: &Found, data: &Path) -> Result<Imported, String> {
     let mut out = Imported::default();
+    let conflicts = company_conflicts(found, data);
     for item in &found.items {
         let rel = item.path.as_str();
         // (only what `scan` lists: a path of ours, relative, no way out of the folders)
@@ -268,9 +392,19 @@ pub fn import_into(found: &Found, data: &Path) -> Result<Imported, String> {
                 out.settings = own_settings(&text);
                 out.language = language_of(&text);
             }
+            "settings.json" => {
+                let s = standalone_settings(&from);
+                if s.driver.is_some() {
+                    out.driver = s.driver;
+                }
+                if s.language.is_some() {
+                    out.language = s.language;
+                }
+                out.settings.extend(s.settings);
+            }
             _ => {
                 let to = data.join(rel);
-                if to.exists() {
+                if to.exists() || rel.strip_prefix("companies/").and_then(company_id).is_some_and(|id| conflicts.iter().any(|c| c.eq_ignore_ascii_case(id))) {
                     out.kept.push(rel.to_string());
                     continue;
                 }

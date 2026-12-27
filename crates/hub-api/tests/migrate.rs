@@ -54,5 +54,47 @@ fn the_old_saves_are_offered_once_and_copied() {
     assert_eq!(call("hub_setup_state", &json!({}), &Quiet).unwrap()["migrate"]["offer"], false);
     // the old folder as it was
     assert_eq!(files(&old), before);
+
+    // Standalone Omsi-Hub 1.2.x has its own folder and typed settings.json.
+    // The existing Reborn company and its sidecars must never be replaced or mixed.
+    let normal = data.join("original-test-source");
+    std::fs::create_dir_all(normal.join("companies")).unwrap();
+    std::fs::create_dir_all(normal.join("trips")).unwrap();
+    let mut other = hub_core::company::store::load(&old, "stadtbus").unwrap();
+    other.id = "another".into();
+    other.profile = "New Profile".into();
+    hub_core::company::store::save(&normal, &other).unwrap();
+    std::fs::write(normal.join("companies/stadtbus.json"), "not the Reborn company").unwrap();
+    std::fs::write(normal.join("companies/stadtbus.orders.jsonl"), "not Reborn orders").unwrap();
+    std::fs::write(normal.join("companies/another.live.jsonl"), "").unwrap();
+    std::fs::write(normal.join("trips/new-profile.jsonl"), "").unwrap();
+    std::fs::write(normal.join("drivers.json"), "{}").unwrap();
+    std::fs::write(
+        normal.join("settings.json"),
+        r#"{"driver":"New Profile","language":"en","account_user":"DO_NOT_COPY","account_driver":"DO_NOT_COPY","openomsi_folder":"DO_NOT_COPY","bus_lead":25}"#,
+    )
+    .unwrap();
+    std::fs::write(normal.join("omsihub-online.json"), "private account cache").unwrap();
+    std::env::set_var(hub_core::migrate::NORMAL_FOLDER_ENV, &normal);
+    let normal_before = files(&normal);
+    let existing = std::fs::read(data.join("companies/stadtbus.json")).unwrap();
+    let scan = call("hub_migrate_scan", &json!({"source":"normal"}), &Quiet).unwrap();
+    assert_eq!(scan["source"], "normal");
+    assert_eq!(scan["preview"]["driver"], "New Profile");
+    assert_eq!(scan["conflicts"], json!(["stadtbus"]));
+    let imported = call("hub_migrate_import", &json!({"source":"normal"}), &Quiet).unwrap();
+    assert_eq!(imported["imported"], 4);
+    assert_eq!(imported["kept"], 2);
+    assert_eq!(imported["settings"]["driver"], "Luc");
+    assert_eq!(imported["settings"]["bus_lead"], 8);
+    assert!(imported["settings"].get("account_user").is_none());
+    assert!(!data.join("omsihub-online.json").exists());
+    assert!(!data.join("companies/stadtbus.orders.jsonl").exists());
+    assert_eq!(std::fs::read(data.join("companies/stadtbus.json")).unwrap(), existing);
+    assert_eq!(hub_core::company::store::list(&data, "New Profile").len(), 1);
+    assert!(call("hub_profiles", &json!({}), &Quiet).unwrap()["names"].as_array().unwrap().contains(&json!("New Profile")));
+    assert_eq!(call("hub_migrate_import", &json!({"source":"normal"}), &Quiet).unwrap()["imported"], 0);
+    assert_eq!(files(&normal), normal_before);
+    std::env::remove_var(hub_core::migrate::NORMAL_FOLDER_ENV);
     let _ = std::fs::remove_dir_all(&data);
 }

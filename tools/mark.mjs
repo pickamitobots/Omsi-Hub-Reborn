@@ -58,10 +58,19 @@ const caps = words.map(([[, b]]) => Math.round(b[3] - b[1]));
 // the stops: what follows the words, one drawing each - the first as it is, the others moved
 // along the line (`<g transform="translate(dx 0)">`)
 const rest = body.slice(body.indexOf(heavy[0]) + heavy[0].length);
+// The designer's spaced REBORN lettering crosses the route itself. Keep it
+// separate from the two main words so it can animate into place over the line.
+const rebornMatch = /<g id="reborn-word"[^>]*>([\s\S]*?)<\/g>/.exec(rest);
+const reborn = rebornMatch
+  ? [...rebornMatch[1].matchAll(/<path d="([^"]+)" data-letter="([A-Z])"\s*\/>/g)]
+      .map(([, d, letter]) => [letter, bounds(d), d])
+  : [];
+const stopsBody = rebornMatch ? rest.replace(rebornMatch[0], '') : rest;
 const stops = [];
-const first = rest.indexOf('<g ');
-stops.push(rest.slice(0, first < 0 ? rest.length : first));
-for (const m of rest.matchAll(/<g transform="translate\(([-\d.]+) 0\)">([\s\S]*?)<\/g>(?=<g |$)/g)) stops.push([Number(m[1]), m[2]]);
+const cleanStops = stopsBody.trim();
+const first = cleanStops.indexOf('<g ');
+stops.push(cleanStops.slice(0, first < 0 ? cleanStops.length : first));
+for (const m of cleanStops.matchAll(/<g transform="translate\(([-\d.]+) 0\)">([\s\S]*?)<\/g>(?=<g |$)/g)) stops.push([Number(m[1]), m[2]]);
 const marks = stops.map((s, k) => {
   if (k === 0) {
     const cx = Number(/cx="([\d.]+)"/.exec(s)[1]);
@@ -75,7 +84,7 @@ const marks = stops.map((s, k) => {
 const MARK = {
   view, route: route[1], stroke, foot, ringEnd, lineEnd,
   bus: bus[1], busAt: [(busBox[0] + busBox[2]) / 2, (busBox[1] + busBox[3]) / 2],
-  caps, words, stops: marks,
+  caps, words, reborn, stops: marks,
 };
 writeFileSync(
   out,

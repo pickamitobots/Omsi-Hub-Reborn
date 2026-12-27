@@ -1,8 +1,8 @@
 //! Where things are: Omsi-Hub's own data folder, and the player's folders.
 //!
 //! **The data folder** is Omsi-Hub's alone, under the system's app data folder:
-//! `%APPDATA%\Omsi-Hub` on Windows, `~/Library/Application Support/Omsi-Hub` on macOS,
-//! `$XDG_DATA_HOME/Omsi-Hub` (`~/.local/share/Omsi-Hub`) on Linux. Never `~/.openomsi`, which is
+//! `%APPDATA%\Omsi-Hub-Reborn` on Windows, `~/Library/Application Support/Omsi-Hub-Reborn` on macOS,
+//! `$XDG_DATA_HOME/Omsi-Hub-Reborn` (`~/.local/share/Omsi-Hub-Reborn`) on Linux. Never `~/.openomsi`, which is
 //! openOMSI's (the old Omsi-Hub's saves there are imported once, `migrate`). The environment
 //! variable `OMSIHUB_DATA_DIR` puts it elsewhere (tests, a portable install).
 //!
@@ -19,7 +19,7 @@ use std::sync::Mutex;
 /// The environment variable that moves the data folder.
 pub const DATA_DIR_ENV: &str = "OMSIHUB_DATA_DIR";
 /// The data folder's name under the system's app data folder.
-pub const APP_FOLDER: &str = "Omsi-Hub";
+pub const APP_FOLDER: &str = "Omsi-Hub-Reborn";
 
 /// The folder the data folder would be in, without the override.
 pub fn system_data_dir() -> PathBuf {
@@ -69,12 +69,34 @@ pub fn content_dir() -> Option<PathBuf> {
     content_dir_of(&openomsi_folder()?, &home_dir())
 }
 
-/// The folder of the openOMSI in use: the one openOMSI's own launcher plays
-/// ([`launcher_openomsi`]) - its mods are the ones the player sees in openOMSI, and a player
-/// often has more than one openOMSI (each release unpacked into a folder of its own, each with
-/// its own content folder) - else the one chosen in the setup.
+/// The private runtime staged next to the Reborn launcher. Only the expected fork-local
+/// executable is eligible; an arbitrary openOMSI installation is never mistaken for the bundle.
+pub fn bundled_runtime_for(launcher: &Path) -> Option<PathBuf> {
+    let runtime = launcher.parent()?.join("runtime");
+    let game = runtime.join(if cfg!(windows) { "omsi-hub-game.exe" } else { "omsi-hub-game" });
+    game.is_file().then_some(runtime)
+}
+
+/// The packaged runtime, when running a native Reborn build.
+pub fn bundled_runtime() -> Option<PathBuf> {
+    #[cfg(feature = "native")]
+    return std::env::current_exe().ok().and_then(|exe| bundled_runtime_for(&exe));
+    #[cfg(not(feature = "native"))]
+    None
+}
+
+/// A drive can temporarily use another installation after the bundled engine fails.
+/// All plugin and content lookups must follow the actual process, not its original choice.
+static RUNNING_FOLDER: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+pub fn set_running_folder(folder: Option<PathBuf>) {
+    *RUNNING_FOLDER.lock().unwrap_or_else(|e| e.into_inner()) = folder;
+}
+
+/// The packaged game has priority when no drive is running.
+/// Unpackaged developer builds retain the original external-game workflow.
 pub fn openomsi_folder() -> Option<PathBuf> {
-    openomsi_folder_of(&crate::settings::Settings::load().openomsi_folder, &home_dir())
+    RUNNING_FOLDER.lock().unwrap_or_else(|e| e.into_inner()).clone().or_else(bundled_runtime).or_else(|| openomsi_folder_of(&crate::settings::Settings::load().openomsi_folder, &home_dir()))
 }
 
 /// [`openomsi_folder`] for the folder `chosen` in the setup and the home folder `home`.
@@ -536,6 +558,22 @@ mod tests {
         std::fs::write(macos.join("openomsi"), b"").unwrap();
         write(&macos.join("openomsi"));
         assert_eq!(launcher_openomsi(&home), Some(played.clone()));
+    }
+
+    #[test]
+    fn only_a_colocated_fork_runtime_is_discovered() {
+        let base = dir("reborn-runtime");
+        let launcher = base.join("Omsi-Hub-Reborn.exe");
+        let runtime = base.join("runtime");
+        std::fs::create_dir_all(&runtime).unwrap();
+        let official = runtime.join(if cfg!(windows) { "openomsi.exe" } else { "openomsi" });
+        std::fs::write(&official, b"fixture").unwrap();
+        assert_eq!(bundled_runtime_for(&launcher), None);
+        let own = runtime.join(if cfg!(windows) { "omsi-hub-game.exe" } else { "omsi-hub-game" });
+        std::fs::write(&own, b"fixture").unwrap();
+        assert_eq!(bundled_runtime_for(&launcher), Some(runtime.clone()));
+        std::fs::remove_file(own).unwrap();
+        assert_eq!(bundled_runtime_for(&launcher), None);
     }
 
     #[test]

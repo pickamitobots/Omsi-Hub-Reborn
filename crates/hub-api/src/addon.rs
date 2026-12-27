@@ -206,7 +206,7 @@ pub fn set_company(part: Option<CompanyPart>) {
 }
 
 /// The company's part waiting for the drive `d` (taken: one drive has it once).
-fn take_company(d: &Duty) -> Option<CompanyPart> {
+pub(crate) fn take_company(d: &Duty) -> Option<CompanyPart> {
     let mut c = COMPANY.lock().unwrap_or_else(|e| e.into_inner());
     let same = |a: &str, b: &str| a.replace('\\', "/").eq_ignore_ascii_case(&b.replace('\\', "/"));
     if c.as_ref().is_some_and(|p| same(&p.bus, &d.bus) && same(&p.map, &d.map)) {
@@ -337,7 +337,15 @@ fn write_personnel(drivers: serde_json::Map<String, Value>) -> Option<()> {
 /// keep what its reports are booked with. The assignment written.
 pub fn give(plugin_dir: &Path, d: &Duty, data: &Path) -> Result<Assignment, String> {
     let company = take_company(d);
-    let a = assignment_for(d, company.as_ref(), &Settings::load(), now());
+    give_for(plugin_dir, d, data, company.as_ref(), false)
+}
+
+/// Reuse the same company part if the first engine could not start.
+pub(crate) fn give_for(plugin_dir: &Path, d: &Duty, data: &Path, company: Option<&CompanyPart>, external: bool) -> Result<Assignment, String> {
+    let mut a = assignment_for(d, company, &Settings::load(), now());
+    if external && !a.duty.is_empty() {
+        a.reborn_external_company = company.map(|c| c.company_id.clone()).unwrap_or_default();
+    }
     bridge::write_assignment(plugin_dir, &a).map_err(|e| format!("the plugin's assignment: {e}"))?;
     // (the phone's duty card)
     #[cfg(feature = "native")]
@@ -351,7 +359,7 @@ pub fn give(plugin_dir: &Path, d: &Duty, data: &Path) -> Result<Assignment, Stri
         company: a.company.clone(),
         line: a.line.clone(),
         tour: a.tour.clone(),
-        company_id: company.map(|c| c.company_id).unwrap_or_default(),
+        company_id: company.map(|c| c.company_id.clone()).unwrap_or_default(),
         plugin_dir: plugin_dir.to_string_lossy().into_owned(),
         take_over: a.take_over.is_some(),
     });

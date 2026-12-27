@@ -354,7 +354,7 @@ them) and the language; `launcher.json`'s profile becomes the settings' `driver`
 
 ```
 cargo test --workspace          # every crate, the plugin harness, the app's unit tests
-cargo build -p omsi-hub         # the app (target/debug/omsi-hub)
+cargo build -p omsi-hub         # the app (target/debug/Omsi-Hub-Reborn)
 cd app && npx @tauri-apps/cli@2 build   # the packages: NSIS; .app/.dmg; AppImage, .deb, .rpm
 ```
 

@@ -242,7 +242,7 @@ export function shellClass(narrow) {
 
 /** Omsi-Hub's bus mark alone (the folded sidebar): the ring with the bus, the first stop. */
 const MARK_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="140 98 392 392" class="co-side-busmark" role="img" aria-label="Omsi-Hub">' +
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="140 98 392 392" class="co-side-busmark" role="img" aria-label="Omsi-Hub-Reborn">' +
   `<path d="${MARK.route}" fill="none" style="stroke:var(--hub-accent-chosen)" stroke-width="${MARK.stroke}" stroke-linecap="round"/>` +
   `<path d="${MARK.bus}" style="fill:var(--hub-logo-ink)"/>` +
   MARK.stops[0][2] +
@@ -281,7 +281,7 @@ function Sidebar({ rail, narrow }) {
     </div>`;
   };
   return html`<aside class=${'co-side' + (rail ? ' rail' : '')}>
-    <div class="co-side-brand" title="Omsi-Hub" dangerouslySetInnerHTML=${{ __html: rail ? MARK_SVG : LOGO_SVG }}></div>
+    <div class="co-side-brand" title="Omsi-Hub-Reborn" dangerouslySetInnerHTML=${{ __html: rail ? MARK_SVG : LOGO_SVG }}></div>
     <div class="co-side-co" title=${sh.home}>
       <${Mark} mark=${sh.mark} size=${rail ? 34 : 40} />
       ${!rail && html`<span class="co-side-who"><b class="cut">${sh.name}</b><${ModeChip} sh=${sh} /></span>`}
@@ -364,7 +364,7 @@ function TopBar({ layout, side, narrow }) {
   const fits = [1, 2, 3, 4].filter((k) => k <= fit).map((k) => ' fit' + k).join('');
   return html`<header class=${'co-top' + (palette ? ' palette' : '') + fits} ref=${ref}>
     ${side === 'hidden' && html`<button type="button" class="co-top-handle" title=${keys(tr('Show the sidebar (Ctrl+B)'))} onClick=${() => flipSide(narrow)}><${Icon} name="menu" size=${20} /></button>`}
-    ${palette && html`<span class="co-top-logo" title="Omsi-Hub" dangerouslySetInnerHTML=${{ __html: fit >= 2 ? MARK_SVG : LOGO_SVG }}></span>
+    ${palette && html`<span class="co-top-logo" title="Omsi-Hub-Reborn" dangerouslySetInnerHTML=${{ __html: fit >= 2 ? MARK_SVG : LOGO_SVG }}></span>
       <span class="co-top-co" title=${sh.home}><${Mark} mark=${sh.mark} size=${30} /><span class="co-top-who"><b class="cut">${sh.name}</b><${ModeChip} sh=${sh} /></span></span>`}
     <${Where} />
     <span class="co-top-fill"></span>

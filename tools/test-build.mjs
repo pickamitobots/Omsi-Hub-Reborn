@@ -25,5 +25,5 @@ execSync("npx --yes @tauri-apps/cli@2 build --no-bundle", { cwd: join(top, "app"
 const target = process.env.CARGO_TARGET_DIR ? resolve(process.env.CARGO_TARGET_DIR) : join(top, "target");
 const out = join(builds, "test", `${date}_${branch}_${commit}${dirty}${win ? ".exe" : ""}`);
 mkdirSync(dirname(out), { recursive: true });
-copyFileSync(join(target, "release", win ? "omsi-hub.exe" : "omsi-hub"), out);
+copyFileSync(join(target, "release", win ? "Omsi-Hub-Reborn.exe" : "Omsi-Hub-Reborn"), out);
 console.log(`\n${out}`);

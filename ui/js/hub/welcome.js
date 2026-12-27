@@ -429,7 +429,7 @@ function useFolders() {
   }, []);
   const st = S.boot?.settings || {};
   const folders = {
-    openomsi: w.openomsi ?? (st.openomsi_folder || found.openomsi?.[0] || ''),
+    openomsi: found.bundled || (w.openomsi ?? (st.openomsi_folder || found.openomsi?.[0] || '')),
     omsi2: w.omsi2 ?? (st.omsi2_folder || found.omsi2?.[0] || ''),
   };
   useEffect(() => {
@@ -494,9 +494,15 @@ function Folders() {
   const f = useFolders();
   const h = hints();
   return html`<div class="hub-wfolders">
-    <${FolderField} id="openomsi" caps=${tr('openOMSI folder')} hint=${h.openomsi} value=${f.folders.openomsi} found=${f.found.openomsi} check=${f.openomsi} title=${tr('Your openOMSI folder')} />
+    ${f.found.bundled
+      ? html`<div class="hub-wfolder">
+          <div class="hub-wcaps">${tr('Included game runtime')}</div>
+          <div class="hub-wfield"><${Icon} name="folder_open" size=${18} />${f.folders.openomsi}</div>
+          ${f.openomsi && html`<div class=${'verdict ' + (f.openomsi.ok ? 'ok' : 'warn')}>${f.openomsi.ok ? tr('Included game found') : tr(f.openomsi.say || f.openomsi.text, f.openomsi.vars)}</div>`}
+        </div>`
+      : html`<${FolderField} id="openomsi" caps=${tr('openOMSI folder')} hint=${h.openomsi} value=${f.folders.openomsi} found=${f.found.openomsi} check=${f.openomsi} title=${tr('Your openOMSI folder')} />`}
     <${FolderField} id="omsi2" caps=${tr('OMSI 2 folder')} hint=${h.omsi2} value=${f.folders.omsi2} found=${f.found.omsi2} check=${f.omsi2} title=${tr('The OMSI 2 folder (with maps and Vehicles in it)')} />
-    <p class="note">${tr('openOMSI 0.2.22 or newer. Steam, the box version, a folder you moved yourself - all fine. Omsi-Hub only reads them and never writes into the OMSI 2 folder.')}</p>
+    <p class="note">${f.found.bundled ? tr('Reborn includes its game runtime. Select your original OMSI 2 installation for its maps and buses.') : tr('openOMSI 0.2.22 or newer. Steam, the box version, a folder you moved yourself - all fine. Omsi-Hub only reads them and never writes into the OMSI 2 folder.')}</p>
   </div>`;
 }
 
@@ -512,6 +518,7 @@ async function playLocally() {
  * name the first time - which is the driver's -, or the account signed in. */
 function Account() {
   const v = useOnline();
+  if (v?.services_available === false) return html`<div class="hub-waccount"><h3>${tr('Playing without an account')}</h3><p class="note">${tr('Reborn account services are not configured. Play locally without an account.')}</p></div>`;
   if (!v) return html`<p class="note">…</p>`;
   if (v.mode === 'in' && v.need_profile) return html`<div class="hub-waccount"><${Profile} v=${v} /><p class="note">${tr("Your display name is your driver's name too.")}</p></div>`;
   if (v.mode === 'in') {

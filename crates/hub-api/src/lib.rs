@@ -39,6 +39,7 @@ pub mod content;
 pub mod controllers;
 pub mod depot;
 pub mod drive;
+mod fleet_overlay;
 #[cfg(feature = "native")]
 pub mod drivers;
 pub mod hub;

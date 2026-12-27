@@ -38,6 +38,16 @@ const DRAWN = {
 };
 
 export const CHECKS = [
+  ['api: Reborn plays locally without legacy account services', async () => {
+    if (!inApp) return;
+    const state = await call('ol_state');
+    if (state.services_available !== false) return; // the explicit development stand-in
+    check(state.mode === 'local' && state.offline && !state.sign_up_url, JSON.stringify(state));
+    const cloud = await call('cs_state');
+    check(!cloud.signed_in && !cloud.listed, JSON.stringify(cloud));
+    const online = await call('ol_sign_in', {});
+    check(online.code === 'offline', JSON.stringify(online));
+  }],
   ['api: hub_version answers', async () => {
     const v = await call('hub_version');
     check(v.min_openomsi === '0.2.22', 'min_openomsi ' + v.min_openomsi);
@@ -117,6 +127,18 @@ export const CHECKS = [
     document.querySelectorAll('#settings .hub-seg button')[1].click();
     // (not driven yet: checked at the first drive)
     await until(() => /first drive/.test((document.querySelector('#addon-checked') || {}).textContent || ''), 5000);
+    set({ page: 'drive' });
+  }],
+  ['settings: local Omsi-Hub import remains available after setup', async () => {
+    if (get().setup) return;
+    set({ page: 'settings' });
+    await until(() => [...document.querySelectorAll('#settings .hub-seg button')].some(b => b.textContent.includes('Import saves')));
+    [...document.querySelectorAll('#settings .hub-seg button')].find(b => b.textContent.includes('Import saves')).click();
+    await until(() => document.querySelector('#import-saves-panel'));
+    const buttons = [...document.querySelectorAll('#import-saves-panel button')];
+    check(buttons.some(b => b.textContent.includes('Omsi-Hub')) && buttons.some(b => b.textContent.includes('.openomsi')), 'both local sources are available');
+    buttons.find(b => b.textContent.includes('.openomsi')).click();
+    if (window.__OMSIHUB_FIXTURES__) await until(() => document.querySelector('#import-saves-panel #migrate-found')?.textContent.includes('Stadtbus Grundorf'));
     set({ page: 'drive' });
   }],
   ['api: every command answers in the app (none unknown)', async () => {

@@ -110,6 +110,11 @@ fn a_company_duty_is_driven_reported_and_booked() {
         assert!(lua.contains(want) || (want == "[\"sign_on\"]" && lua.contains("\"sign_on\"")), "{want} not in the assignment:\n{lua}");
     }
     assert!(plugin.join(bridge::TEXTS_FILE).is_file() && plugin.join("main.lua").is_file() && plugin.join("legs.lua").is_file());
+    assert!(plugin.join("reborn_fleet.lua").is_file());
+    assert!(lua.contains(&format!("[\"reborn_external_company\"] = \"{}\"", c.id)));
+    let active: Value = serde_json::from_str(&std::fs::read_to_string(plugin.join(bridge::DATA_DIR).join(bridge::REBORN_FLEET_SESSION)).unwrap()).unwrap();
+    assert_eq!(active["company"], c.id.as_str());
+    assert_eq!(active["issued"], issued);
     assert!(!lua.contains("--company") && !lua.contains("--duty-leg"));
 
     // the game runs; the bridge looks; the game ends
@@ -124,6 +129,7 @@ fn a_company_duty_is_driven_reported_and_booked() {
     assert_eq!(ended["code"], 0, "{ended}");
     assert_eq!((ended["booked"]["trips"].as_u64(), ended["booked"]["orders"].as_u64(), ended["booked"]["live"].as_u64()), (Some(2), Some(1), Some(1)), "{ended}");
     assert_eq!(call("hub_game_state", &json!({}), &p).unwrap()["running"], false);
+    assert!(!plugin.join(bridge::DATA_DIR).join(bridge::REBORN_FLEET_SESSION).exists());
 
     // official flags only, the duty's first part on them
     let args = std::fs::read_to_string(plugin.join("data").join("fake-args.txt")).unwrap();
