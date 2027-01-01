@@ -1083,6 +1083,8 @@ mod tests {
             built_auto: None,
             number_auto: None,
             fire_damage: None,
+        maintenance: None,
+        depot_id: 0,
         }
     }
 

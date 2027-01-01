@@ -521,6 +521,12 @@ pub struct ParkingAssignment {
 /// The depot as it is built.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Site {
+    #[serde(default)]
+    pub depot_id: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annexes: Vec<super::depot_network::Annex>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub specialists: Vec<super::maintenance::Specialist>,
     pub parking: u32,
     pub workshop: u32,
     pub wash: u32,
@@ -587,6 +593,9 @@ impl Default for Site {
     /// has its land only (`Site::empty`).
     fn default() -> Self {
         Site {
+            depot_id: 0,
+            annexes: Vec::new(),
+            specialists: Vec::new(),
             parking: Area::Parking.start(),
             workshop: Area::Workshop.start(),
             wash: Area::Wash.start(),
@@ -764,21 +773,27 @@ pub fn next_cost(c: &Company, area: Area) -> Option<(Cents, i64)> {
 /// What the depot's buildings cost a month beyond the rented yard (the levels built since, and
 /// what was added: the water recycled, the wash lanes' a little less).
 pub fn upkeep_month(c: &Company) -> Cents {
+    let mut sum = site_upkeep(&c.site);
+    for a in &c.site.annexes { sum += site_upkeep(&a.site) + 400_00; }
+    (sum as f64 * c.price_index).round() as Cents
+}
+
+fn site_upkeep(site: &Site) -> Cents {
     let mut sum = 0;
     for a in Area::ALL {
         let mut area = 0;
-        for lv in (c.site.base(a) + 1)..=c.site.level(a) {
+        for lv in (site.base(a) + 1)..=site.level(a) {
             area += step(a, lv).upkeep;
         }
-        if a == Area::Wash && c.site.has(Upgrade::Recycling) {
+        if a == Area::Wash && site.has(Upgrade::Recycling) {
             area = (area as f64 * 0.6).round() as Cents;
         }
         sum += area;
     }
-    for u in &c.site.upgrades {
-        sum += upgrade_step(&c.site, *u).upkeep;
+    for u in &site.upgrades {
+        sum += upgrade_step(&site, *u).upkeep;
     }
-    (sum as f64 * c.price_index).round() as Cents
+    sum
 }
 
 /// What an upgrade priced by the lane or block costs for one of them.
@@ -896,9 +911,7 @@ fn held(c: &Company) -> usize {
 /// company's levels open (`levels::extra_places`) and those its research added
 /// (`research::extra_places`: the premises, the external depots).
 pub fn places(c: &Company) -> usize {
-    let donors = c.fleet.iter().filter(|v| v.fire_damage.is_some()).count();
-    let reserved = super::yard::parts_bays(&c.site).saturating_sub(donors);
-    c.site.spaces().saturating_sub(reserved) + super::levels::extra_places(c) as usize + super::research::extra_places(c) as usize
+    super::depot_network::total_capacity(c) + if c.site.depot_id==0 {super::levels::extra_places(c) as usize + super::research::extra_places(c) as usize} else {0}
 }
 
 /// The buses ordered from the dealers that come by `until` (None: all of them).
@@ -930,8 +943,12 @@ pub fn outside(c: &Company) -> usize {
 /// Buses that stand outside the yard on `day`: those held and not in the workshop (a bus in
 /// a bay needs no space) over the depot's places, the halls' too.
 pub fn outside_on(c: &Company, day: &str) -> usize {
-    let parked = c.fleet.iter().filter(|v| v.held_on(day) && !v.in_workshop(day)).count();
-    parked.saturating_sub(places(c))
+    let extras = super::levels::extra_places(c) as usize + super::research::extra_places(c) as usize;
+    super::depot_network::sites(c).map(|(id,s)| {
+        let parked=c.fleet.iter().filter(|v|v.depot_id==id && v.held_on(day) && !v.in_workshop(day)).count();
+        let donors=c.fleet.iter().filter(|v|v.depot_id==id && v.fire_damage.is_some()).count();
+        parked.saturating_sub(super::depot_network::capacity(s,donors) + if id==0 {extras} else {0})
+    }).sum()
 }
 
 /// What a job on a bus costs now.
@@ -1121,6 +1138,7 @@ fn start_jobs(c: &mut Company, day: &str) {
                 }
             }
         }
+        super::maintenance::workshop(v,day,j.kind,j.cost);
         let text = format!("{} {} ({})", v.number, v.name, j.kind.label());
         if let Some(x) = c.site.jobs.iter_mut().find(|x| x.id == id) {
             x.started = Some(day.to_string());

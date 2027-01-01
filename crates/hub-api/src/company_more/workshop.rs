@@ -167,6 +167,9 @@ pub fn view(s: &mut Session, args: &Value) -> Value {
     sd["defects"] = json!({ "title": tr("Defects reported"), "rows": rows, "none": tr("No open defects."), "sub": tr("From the drivers' walk-around checks and what went wrong on the way: each is a repair job here.") });
     sd["mechanics"]["link"] = json!(tr("Staff page"));
     sd["mechanics"]["tab"] = json!(STAFF_TAB);
+    let options:Vec<_>=hub_core::company::maintenance::Component::ALL.iter().map(|p|json!({"key":p,"label":tr(p.label())})).collect();
+    sd["mechanics"]["specialties"]=json!(options);
+    sd["mechanics"]["employees"]=json!(c.staff.iter().filter(|e|e.role==Role::Mechanic && e.employed_on(&c.date)).map(|e|json!({"id":e.id,"name":e.name,"component":c.site.specialists.iter().find(|a|a.employee==e.id).map(|a|a.component),"working":!e.absent(&c.date)})).collect::<Vec<_>>());
     json!({
         "figures": figures, "cards": cards, "most": MOST, "foot": foot, "side": sd, "in_store": tr("In store"),
         "head": { "title": tr("Workshop"), "sub": tr("Maintain your fleet, order spare parts and keep your buses on the road.") },
@@ -218,6 +221,28 @@ fn side(c: &Company) -> Value {
 
 pub fn act(s: &mut Session, what: &str, args: &Value) -> Option<Answer> {
     Some(match what {
+        "maintenance_specialize"=>{
+            let id=super::u32_arg(args,"id");
+            let component=serde_json::from_value::<Option<hub_core::company::maintenance::Component>>(args["component"].clone()).map_err(|_|"Unknown component".to_string());
+            match component {
+                Err(e)=>Err(e),
+                Ok(p)=>match apply(s,|c|hub_core::company::maintenance::specialize(c,id,p)){Ok(())=>Ok(json!({"ok":true})),Err(p)=>popup_answer(p)}
+            }
+        }
+        "maintenance_inspect"=>{
+            let id=super::u32_arg(args,"id");
+            match apply(s,|c|hub_core::company::maintenance::inspect(c,id)){
+                Ok(ok)=>{s.say(tr(if ok{"Inspection passed"}else{"Inspection failed"}),!ok);Ok(json!({"ok":true,"passed":ok}))},
+                Err(p)=>popup_answer(p)
+            }
+        }
+        "maintenance_replace"=>{
+            let id=super::u32_arg(args,"id");
+            let Ok(part)=serde_json::from_value::<hub_core::company::maintenance::Component>(args["component"].clone()) else{return Some(Err("Unknown component".into()))};
+            match apply(s,|c|hub_core::company::maintenance::replace(c,id,part)){
+                Ok(())=>{s.say(tr("Component replaced"),false);Ok(json!({"ok":true}))},Err(p)=>popup_answer(p)
+            }
+        }
         "parts_auto" => {
             let on = args.get("on").and_then(Value::as_bool).unwrap_or(false);
             let _ = apply(s, |c| {

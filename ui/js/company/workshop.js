@@ -7,7 +7,7 @@
 // sticky column: the order's summary (the delivery, the sum and Order), the buses in repair, the
 // stores' own ordering and the mechanics.
 
-import { html, ui, setUi, goTab, Icon, Btn, Seg, Switch } from './kit.js';
+import { html, tr, ui, setUi, goTab, Icon, Btn, Seg, Switch } from './kit.js';
 import { useMore, actMore } from './more.js';
 import { Kpi, Card, Bar } from './pagesb.js';
 import { DefectRow } from './fleet.js';
@@ -15,7 +15,7 @@ import { DefectRow } from './fleet.js';
 const MOST = 30;
 
 export function WorkshopPage() {
-  const st = ui('workshop', { counts: Array(10).fill(0), express: 0 });
+  const st = ui('workshop', { counts: Array(14).fill(0), express: 0 });
   const v = useMore('workshop', { counts: st.counts, express: st.express });
   if (!v?.table) return html`<div class="co-pgb"></div>`;
   const set = (k, n) => {
@@ -78,7 +78,7 @@ function Summary({ v, st }) {
   const s = v.summary;
   const buy = async () => {
     const r = await actMore('parts_buy', { counts: st.counts, express: st.express });
-    if (r?.bought) setUi('workshop', { counts: Array(10).fill(0) });
+    if (r?.bought) setUi('workshop', { counts: Array(14).fill(0) });
   };
   const ways = s.ways.map(([a, b], k) => [k, html`<span class="co-pgb-ws-way"><b>${a}</b><span>${b}</span></span>`]);
   return html`<${Card} class="co-pgb-ws-sum" icon="receipt_long" title=${s.title}>
@@ -88,7 +88,7 @@ function Summary({ v, st }) {
     <div class="co-pgb-ws-total"><span>${s.total}</span><b class=${'co-pgb-num' + (f.sum_tone === 'danger' ? ' co-pgb-t-danger' : '')}>${s.amount}</b></div>
     <div class="co-pgb-row">
       <${Btn} kind="primary" icon="inventory_2" label=${s.order} class="co-pgb-big co-pgb-grow" disabled=${!(f.chosen > 0)} onClick=${buy} />
-      ${f.chosen > 0 && html`<button type="button" class="co-pgb-round" title=${f.clear} onClick=${() => setUi('workshop', { counts: Array(10).fill(0) })}><${Icon} name="close" size=${16} /></button>`}
+      ${f.chosen > 0 && html`<button type="button" class="co-pgb-round" title=${f.clear} onClick=${() => setUi('workshop', { counts: Array(14).fill(0) })}><${Icon} name="close" size=${16} /></button>`}
     </div>
     ${v.side.orders.rows.length > 0 && html`<div class="co-pgb-ws-orders">
       <span class="co-pgb-caps">${v.side.orders.title}</span>
@@ -136,6 +136,7 @@ function Auto({ a }) {
 function Mechanics({ m }) {
   return html`<${Card} icon="users" title=${m.title}>
     <p class=${'co-pgb-text' + (m.tone === 'warn' ? ' co-pgb-t-warn' : '')}>${m.text}</p>
+    ${m.employees?.length ? html`<div style="display:grid;gap:8px;margin:12px 0"><b>${tr("Mechanic specializations")}</b><p class="co-note">${tr("An available specialist reduces matching repair time and labour cost by 20%.")}</p>${m.employees.map(e=>html`<label style="display:flex;align-items:center;gap:8px"><span class="co-pgb-grow cut">${e.name}</span><select class="co-field" style="width:145px" value=${e.component||""} onChange=${x=>actMore("maintenance_specialize",{id:e.id,component:x.currentTarget.value||null})}><option value="">${tr("Generalist")}</option>${m.specialties.map(s=>html`<option value=${s.key}>${s.label}</option>`)}</select></label>`)}</div>`:null}
     <button type="button" class="co-pgb-ws-link" onClick=${() => goTab(m.tab)}>${m.link}<${Icon} name="chevron_right" size=${15} /></button>
   </${Card}>`;
 }

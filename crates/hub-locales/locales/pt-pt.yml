@@ -6351,3 +6351,93 @@ _version: 2
 
 "Bus %{bus} withdrawn after fire.":
   pt-PT: "Autocarro %{bus} retirado de circulação após incêndio."
+"Gearbox":
+  pt-PT: "Caixa de velocidades"
+"Suspension":
+  pt-PT: "Suspensão"
+"Cooling system":
+  pt-PT: "Sistema de refrigeração"
+"Brakes":
+  pt-PT: "Travões"
+"Tyres":
+  pt-PT: "Pneus"
+"Engine":
+  pt-PT: "Motor"
+"Inspection overdue":
+  pt-PT: "Inspeção em atraso"
+"Component failure":
+  pt-PT: "Falha de componentes"
+"Component maintenance":
+  pt-PT: "Manutenção de componentes"
+"Next inspection":
+  pt-PT: "Próxima inspeção"
+"Inspect":
+  pt-PT: "Inspecionar"
+"Replace":
+  pt-PT: "Substituir"
+"Spare parts in stock":
+  pt-PT: "Peças em stock"
+"Maintenance history":
+  pt-PT: "Histórico de manutenção"
+"No maintenance records yet.":
+  pt-PT: "Ainda não existem registos de manutenção."
+"Inspection passed":
+  pt-PT: "Inspeção aprovada"
+"Inspection failed":
+  pt-PT: "Inspeção reprovada"
+"Component replaced":
+  pt-PT: "Componente substituído"
+"No spare part in stock.":
+  pt-PT: "Não há peças em stock."
+"The bus is on duty now.":
+  pt-PT: "O autocarro está em serviço."
+"No free workshop bay.":
+  pt-PT: "Não há posto livre na oficina."
+"Enter a depot name (1 to 40 characters).":
+  pt-PT: "Introduz um nome para a recolha (1 a 40 caracteres)."
+"A depot already has this name.":
+  pt-PT: "Já existe uma recolha com esse nome."
+"The company has reached the depot limit.":
+  pt-PT: "A empresa atingiu o limite de recolhas."
+"That depot does not exist.":
+  pt-PT: "Essa recolha não existe."
+"No free parking at this depot.":
+  pt-PT: "Não há lugares livres nessa recolha."
+"Satellite depots have parking facilities only.":
+  pt-PT: "As recolhas secundárias têm apenas estacionamento."
+"Main depot":
+  pt-PT: "Recolha principal"
+"Central workshop":
+  pt-PT: "Oficina central"
+"New satellite depot":
+  pt-PT: "Nova recolha secundária"
+"Depot name":
+  pt-PT: "Nome da recolha"
+"Transfer bus":
+  pt-PT: "Transferir autocarro"
+"Choose bus":
+  pt-PT: "Escolher autocarro"
+"Select a depot":
+  pt-PT: "Seleciona uma recolha"
+"Mechanic specializations":
+  pt-PT: "Especializações dos mecânicos"
+"An available specialist reduces matching repair time and labour cost by 20%.":
+  pt-PT: "Um especialista disponível reduz em 20% o tempo e o custo de mão de obra da reparação correspondente."
+"Generalist":
+  pt-PT: "Generalista"
+"This employee is not a mechanic.":
+  pt-PT: "Este funcionário não é mecânico."
+"Bus %{bus} waits for a gearbox.":
+  pt-PT: "O autocarro %{bus} aguarda uma caixa de velocidades."
+"Bus %{bus} waits for suspension parts.":
+  pt-PT: "O autocarro %{bus} aguarda peças de suspensão."
+"Bus %{bus} waits for a battery.":
+  pt-PT: "O autocarro %{bus} aguarda uma bateria."
+"Bus %{bus} waits for cooling system parts.":
+  pt-PT: "O autocarro %{bus} aguarda peças de refrigeração."
+"Roadside recovery":
+  pt-PT: "Assistência em estrada"
+"This bus is not at the depot.":
+  pt-PT: "Este autocarro não está na recolha."
+"A bus on duty cannot be moved.":
+  pt-PT: "Não é possível mover um autocarro em serviço."

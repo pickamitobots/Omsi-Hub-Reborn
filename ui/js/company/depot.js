@@ -31,13 +31,13 @@ const EARLY_SOFT = '122, 168, 255';
 const faint = (a) => `rgba(var(--co-faint-rgb), ${a})`;
 
 export function DepotPage() {
-  const st = ui('depot', { selected: null, view: '3d', hover: null, no3d: false, placing: null, open: null });
-  const v = useMore('depot', { selected: st.selected });
+  const st = ui('depot', { selected: null, view: '3d', hover: null, no3d: false, placing: null, open: null, site: 0 });
+  const v = useMore('depot', { selected: st.selected, site: st.site });
   const [ref, size] = useSize();
   let body = null;
   if (v?.figures && size.w > 0) {
     const W = size.w;
-    const H = size.h;
+    const H = Math.max(0,size.h-(st.walk?0:84));
     const walking=!!st.walk && st.view==='3d' && !st.no3d && !!v.plan.layout;
     const gap = 16;
     const leftW = walking?W:Math.max(420, (W - gap) * 0.56);
@@ -64,13 +64,32 @@ export function DepotPage() {
         ${dash
           ? html`<${Dashboard} d=${v.dashboard} w=${pw} h=${ph} hover=${st.hover} />`
           : !st.no3d && ph >= 120 && v.plan.layout
-          ? html`<${Depot3D} p=${v.plan} retryLow=${st.retryLow} names=${names} w=${pw} h=${ph} selected=${st.selected} hover=${st.hover} onPick=${pick} onFail=${(reason) => setUi('depot', { no3d: true, view:'2d', walk:false, placing: null, graphicsError:reason })} placing=${walking?null:st.placing} onPlaced=${() => setUi('depot', { placing: null })} flat=${st.view === '2d'} moving=${!!movingBus && !!st.moving} onMove=${moveTo} onCancelMove=${()=>setUi("depot",{moving:false})} walk=${walking} onExitWalk=${exitWalk} />`
+          ? html`<${Depot3D} key=${v.network?.active||0} p=${v.plan} retryLow=${st.retryLow} names=${names} w=${pw} h=${ph} selected=${st.selected} hover=${st.hover} onPick=${pick} onFail=${(reason) => setUi('depot', { no3d: true, view:'2d', walk:false, placing: null, graphicsError:reason })} placing=${walking?null:st.placing} onPlaced=${() => setUi('depot', { placing: null })} flat=${st.view === '2d'} moving=${!!movingBus && !!st.moving} onMove=${moveTo} onCancelMove=${()=>setUi("depot",{moving:false})} walk=${walking} onExitWalk=${exitWalk} />`
           : html`<${Plan} p=${v.plan} w=${pw} h=${ph} selected=${st.selected} />`}
       </${Section}>
       ${!walking&&html`<${Section} title=${v.build.title} style=${box(rx, 0, rw, bh)}><${Build} modules=${v.plan.layout?.modules || []} b=${v.build} land=${v.plan.layout?.land} look=${v.plan.look} place=${!st.no3d && !!v.plan.layout} placing=${st.placing} open=${st.open} catalog=${st.catalog} /></${Section}>
       <${Section} title=${v.workshop.title} style=${box(rx, bh + 12, rw, Math.max(0, H - bh - 12))}><${Workshop} ws=${v.workshop} selected=${st.selected} /></${Section}>`}`;
   }
-  return html`<div class="cm-page" ref=${ref}>${body}</div>`;
+  return html`<div class="cm-page" ref=${ref}>
+    ${!st.walk && v?.network && html`<${DepotNetwork} n=${v.network} selected=${st.selected} />`}
+    <div style=${"position:absolute;inset:"+(st.walk||!v?.network?"0":"84px 0 0 0")}>${(v?.network && v.network.active!==st.site)?html`<div style="padding:18px">${v.network.requested===st.site?html`<${Btn} label=${tr("Main depot")} onClick=${()=>setUi("depot",{site:0,selected:null,moving:false,placing:null})}/>`:tr("Select a depot")}</div>`:body}</div>
+  </div>`;
+}
+
+function DepotNetwork({ n, selected }) {
+  const [name,setName]=useState("");
+  const [transfer,setTransfer]=useState(null);
+  const [destination,setDestination]=useState(null);
+  const local=n.buses.find(b=>b.id===selected)||n.buses.find(b=>b.id===transfer);
+  const dest=n.sites.find(s=>s.id===destination && s.id!==n.active)||n.sites.find(s=>s.id!==n.active);
+  const switchSite=id=>{setTransfer(null);setDestination(null);setUi("depot",{site:id,selected:null,moving:false,placing:null,catalog:null,open:null,hover:null,walk:false});};
+  const create=async()=>{const r=await actMore("depot_create",{name:name.trim()});if(r?.ok){setName("");switchSite(r.id);}};
+  return html`<div style="height:78px;display:grid;grid-template-columns:minmax(220px,1.05fr) minmax(240px,1.2fr) minmax(275px,1.35fr);gap:10px;padding:8px 10px;border:1px solid var(--hub-hairline);border-radius:8px;align-items:center">
+    <div style="min-width:0"><label class="co-label">${tr("Depot")} · ${n.sites.length}</label>
+      <select class="co-field" style="display:block;width:100%;height:30px" value=${n.active} onChange=${e=>switchSite(Number(e.currentTarget.value))}>${n.sites.map(s=>html`<option value=${s.id}>${s.name} (${s.used}/${s.capacity})</option>`)}</select></div>
+    <div style="min-width:0"><label class="co-label">${tr("New satellite depot")} · ${n.price}</label><div style="display:flex;gap:6px"><input class="co-field" style="min-width:0;flex:1;height:30px" value=${name} maxlength="40" placeholder=${tr("Depot name")} onInput=${e=>setName(e.currentTarget.value)} /><${Btn} kind="primary" icon="add" label=${tr("Buy")} disabled=${!n.can_create||!name.trim()} onClick=${create}/></div></div>
+    <div style="min-width:0"><label class="co-label">${tr("Transfer bus")} · ${n.transfer}</label><div style="display:flex;gap:6px"><select class="co-field" style="min-width:0;flex:1;height:30px" value=${local?.id||""} onChange=${e=>{setTransfer(Number(e.currentTarget.value));setUi("depot",{selected:null});}}><option value="" disabled>${tr("Choose bus")}</option>${n.buses.map(b=>html`<option value=${b.id} disabled=${b.workshop}>${b.name}</option>`)}</select><select class="co-field" style="width:112px;height:30px" value=${dest?.id??""} onChange=${e=>setDestination(Number(e.currentTarget.value))}>${n.sites.filter(s=>s.id!==n.active).map(s=>html`<option value=${s.id}>${s.name}</option>`)}</select><${Btn} icon="swap_horiz" label=${tr("Move")} disabled=${!local||!dest||local.workshop} onClick=${async()=>{const r=await actMore("depot_transfer",{id:local.id,to:dest.id});if(r?.ok){setTransfer(null);setUi("depot",{selected:null,moving:false});}}}/></div></div>
+  </div>`;
 }
 
 function ParkingEditor({ modules }) {

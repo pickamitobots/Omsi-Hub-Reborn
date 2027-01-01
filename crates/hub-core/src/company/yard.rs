@@ -406,7 +406,7 @@ pub fn parked(c: &Company) -> (Vec<Option<u32>>, Vec<u32>) {
     let bays = parking_bays(&c.site);
     let mut slots = vec![None; bays.len()];
     let donor_bay: Vec<_> = bays.iter().map(|(module, _)| zone(&c.site, *module).parts).collect();
-    let mut fleet: Vec<_> = c.fleet.iter().filter(|v| v.held_on(&c.date) && !v.in_workshop(&c.date)).collect();
+    let mut fleet: Vec<_> = c.fleet.iter().filter(|v| v.depot_id==c.site.depot_id && v.held_on(&c.date) && !v.in_workshop(&c.date)).collect();
     fleet.sort_by_key(|v| (v.number.len(), v.number.clone()));
     for a in &c.site.parking_assignments {
         if !fleet.iter().any(|v| v.id == a.vehicle) || slots.contains(&Some(a.vehicle)) { continue; }

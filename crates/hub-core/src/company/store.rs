@@ -40,6 +40,8 @@ pub fn has_rosterflow_plan(c: &Company) -> bool {
 
 /// A file of an older version brought up to date.
 pub fn migrate(mut c: Company) -> Company {
+    for v in &mut c.fleet { super::maintenance::init(v,&c.date); }
+    super::depot_network::migration(&mut c);
     // (a file of before the game modes: its mode and difficulty give the game mode, and a
     // company that planned in RosterFlow keeps it switched on)
     if c.legacy_mode.is_some() || c.legacy_difficulty.is_some() {

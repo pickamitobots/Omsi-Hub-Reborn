@@ -101,7 +101,7 @@ export function Depot3D({ p, names, w, h, selected, hover, onPick, onFail, placi
   const crowd = useRef(0);
   const auto = useRef(quality === 'auto');
   auto.current = quality === 'auto';
-  const pal = palette(p.look);
+  const pal = palette(p.look,p.night);
   const key = JSON.stringify([p, pal.dark, pal.accent]);
 
   // the renderer, on a canvas of its own for each level (smoothing is the context's); its

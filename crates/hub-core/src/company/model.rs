@@ -483,7 +483,13 @@ pub struct Vehicle {
     pub number_auto: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fire_damage: Option<super::fire::Damage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maintenance: Option<super::maintenance::State>,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub depot_id: u32,
 }
+
+fn is_zero_u32(n: &u32) -> bool { *n == 0 }
 
 fn seventy_five() -> f64 {
     75.0

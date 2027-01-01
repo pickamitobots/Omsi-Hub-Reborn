@@ -3,6 +3,13 @@
 Each version of the Omsi-Hub add-on, newest first. The release on GitHub links here. What is
 merged but in no build yet is under Unreleased.
 
+## Reborn 1.0.2
+
+- Individual component wear, statutory inspections, component replacements, parts stock, maintenance history and mechanic specializations.
+- Secondary parking depots, bus transfers, parking capacity and independent yard configuration; workshops and other facilities remain central.
+- Roadside recovery entries and costs, staff parking decorations and depot lighting based on company time.
+- Compatible defaults for earlier company saves, and Portuguese translations.
+
 ## Reborn 1.0.1
 
 - Started development from the published Reborn 1.0.0 Windows and Linux source.

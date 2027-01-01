@@ -15,6 +15,8 @@ use serde_json::{json, Value};
 /// What a bus is to the company, in a few words, and its tone.
 fn status_of(c: &Company, v: &Vehicle) -> (String, &'static str) {
     if v.fire_damage.is_some() { return (tr("Burnt — parts donor"), "danger"); }
+    if co::maintenance::overdue(v,&c.date) {return (tr("Inspection overdue"),"danger");}
+    if co::maintenance::blocked(v,&c.date) {return (tr("Component failure"),"danger");}
     if v.in_workshop(&c.date) {
         return (trf("In the workshop until %{date}", &[("date", &day_label(v.workshop_until.as_deref().unwrap_or("")))]), "warn");
     }
@@ -167,12 +169,26 @@ pub fn vehicle_view(s: &mut Session, args: &Value) -> Value {
         "design_tip": tr("Paint the company's own livery for this bus in the livery studio: its design is paid when it is saved, a bus's painting when the bus is painted."),
         "rows": rows, "status": status, "tone": tone,
         "crew": crew_json(&c, id),
+        "maintenance": maintenance_json(&c,&v),
         "age": super::age::age_switch(v.age_from == co::registrations::AgeFrom::Manual, &v.built),
         "burnt": v.fire_damage.is_some(), "recover_parts": v.fire_damage.as_ref().is_some_and(|d| !d.salvage.is_empty()).then(|| tr("Recover usable parts")),
         "scrap": matches!(v.tenure, Tenure::Owned { .. }).then(|| tr("Scrap bus")),
         "sell": tr(if matches!(v.tenure, Tenure::Owned { .. }) { "Sell" } else { "Give back" }),
         "service": tr("Service tomorrow"), "train": tr("Train drivers"), "close": tr("Close"),
     })
+}
+
+fn maintenance_json(c:&Company,v:&Vehicle)->Value {
+    use co::maintenance::{self as m,Component};
+    if v.fire_damage.is_some(){return Value::Null;}
+    let state=m::state(v,&c.date);
+    let ready=!v.in_workshop(&c.date) && c.site.job_of(v.id).is_none();
+    let components:Vec<_>=Component::ALL.iter().map(|p|{
+        let health=state.health(*p);
+        json!({"key":p,"name":tr(p.label()),"health":health,"tone":grade(health),"stock":c.stores.count(p.part()),"cost":eur(m::replacement_cost(c,*p)),"ready":ready && c.stores.count(p.part())>0})
+    }).collect();
+    let history:Vec<_>=state.history.iter().rev().take(24).map(|h|json!({"date":day_label(&h.date),"km":format!("{} km",grouped(h.km.round())),"action":tr(&h.action),"part":h.component.map(|p|tr(p.label())),"cost":eur(h.cost)})).collect();
+    json!({"components":components,"due":day_label(&state.next_inspection),"overdue":m::overdue(v,&c.date),"inspection_cost":eur(m::inspection_cost(c)),"ready":ready,"history":history})
 }
 
 /// A bus's handover notes of today and its defects (`co::crew`): what the drivers left and

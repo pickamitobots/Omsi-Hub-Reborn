@@ -20,7 +20,19 @@ use serde_json::{json, Value};
 pub fn view(s: &mut Session, args: &Value) -> Value {
     let Some(c) = s.company.clone() else { return Value::Null };
     let selected = args.get("selected").and_then(Value::as_u64).map(|x| x as u32);
-    json!({ "figures": figures(&c), "plan": plan(&c), "build": buildings(&c), "dashboard": dashboard(&c), "workshop": workshop(&c, selected) })
+    let requested=u32_arg(args,"site");
+    let id=requested;
+    let id=if co::depot_network::site(&c,id).is_some(){id}else{0};
+    let shown=co::depot_network::projection(&c,id);
+    let mut build=buildings(&shown);
+    if id!=0 { if let Some(rows)=build["rows"].as_array_mut(){rows.retain(|r| r["key"]=="parking");} }
+    let names:Vec<Value>=std::iter::once(json!({"id":0,"name":tr("Main depot"),"used":co::depot_network::allocated(&c,0,&c.date),"capacity":c.site.spaces()}))
+        .chain(c.site.annexes.iter().map(|a|json!({"id":a.id,"name":a.name,"used":co::depot_network::allocated(&c,a.id,&c.date),"capacity":a.site.spaces()}))).collect();
+    let buses:Vec<Value>=c.fleet.iter().filter(|v|v.depot_id==id && v.held_on(&c.date)).map(|v|json!({"id":v.id,"name":format!("{} - {}",v.number,v.name),"workshop":v.in_workshop(&c.date)})).collect();
+    let mut ws=workshop(&c,selected);
+    if id!=0 { ws["title"]=json!(tr("Central workshop")); }
+    json!({ "figures": figures(&shown), "plan": plan(&shown), "build": build, "dashboard": dashboard(&shown), "workshop": ws,
+        "network":{"active":id,"requested":requested,"sites":names,"buses":buses,"price":eur(co::depot_network::cost(&c)),"transfer":eur(co::depot_network::transfer_cost(&c)),"can_create":c.site.annexes.len()<co::depot_network::MAX_ANNEXES} })
 }
 
 /// What is asked of an area against what it has, as the dashboard's meter: how full it is
@@ -199,6 +211,7 @@ fn plan(c: &Company) -> Value {
     });
     json!({
         "title": tr("The depot from above"),
+        "night": (c.clock.minute < 360 || c.clock.minute >= 1200),
         "colour": c.colours[0],
         "offices": offices, "hall": hall, "wash": wash, "fuel": fuel, "parking": parking,
         "in_ws": in_ws.iter().map(|v| bus_at(c, v)).collect::<Vec<_>>(),
@@ -435,6 +448,39 @@ fn build_custom(c: &mut Company, a: Area, at: Option<(i32, i32, u8)>, args: &Val
 }
 
 pub fn act(s: &mut Session, what: &str, args: &Value) -> Option<Answer> {
+    let depot_id=u32_arg(args,"site");
+    if what=="depot_create" {
+        return Some(match apply(s,|c|co::depot_network::create(c,&str_arg(args,"name"))) {
+            Ok(id)=>Ok(json!({"ok":true,"id":id})),Err(p)=>popup_answer(p)
+        });
+    }
+    if what=="depot_transfer" {
+        return Some(match apply(s,|c|co::depot_network::transfer(c,u32_arg(args,"id"),u32_arg(args,"to"))) {
+            Ok(())=>Ok(json!({"ok":true})),Err(p)=>popup_answer(p)
+        });
+    }
+    // A satellite has its own parking, land, layout and styles. Keep the existing central
+    // workshop and fuel/washing facilities in charge of all buses.
+    if depot_id!=0 && matches!(what,"depot_build_at"|"depot_build"|"depot_configure_parking"|"depot_move_bus"|"depot_move"|"depot_demolish"|"depot_land"|"depot_upgrade"|"depot_look"|"depot_configure_building") {
+        let result=apply(s,|c|co::depot_network::edit(c,depot_id,|c|{
+            match what {
+                "depot_build_at"|"depot_build"=>{
+                    if str_arg(args,"area")!="parking" {return Err("Satellite depots have parking facilities only.");}
+                    let at=(what=="depot_build_at").then(||(i32_arg(args,"x"),i32_arg(args,"y"),u32_arg(args,"rot") as u8));
+                    build_custom(c,Area::Parking,at,args)
+                }
+                "depot_configure_parking"=>yard::configure(c,yard::ParkingZone{module:u32_arg(args,"module"),name:str_arg(args,"name").trim().to_owned(),diagonal:args["diagonal"].as_bool().unwrap_or(false),parts:args["parts"].as_bool().unwrap_or(false),surface:str_arg(args,"surface")}),
+                "depot_move_bus"=>yard::move_bus(c,u32_arg(args,"id"),u32_arg(args,"module"),u32_arg(args,"slot")),
+                "depot_move"=>yard::move_module(c,u32_arg(args,"id"),i32_arg(args,"x"),i32_arg(args,"y"),u32_arg(args,"rot") as u8),
+                "depot_demolish"=>yard::demolish(c,u32_arg(args,"id")),
+                "depot_land"=>yard::buy_land(c),
+                "depot_upgrade"=>{let u=Upgrade::from_key(&str_arg(args,"key")).ok_or("Invalid building design.")?;if u.area()!=Area::Parking{return Err("Satellite depots have parking facilities only.");}dp::build_upgrade(c,u)}
+                "depot_look"=>{let own=|k:&str|args.get(k).and_then(Value::as_str).and_then(dp::colour);dp::set_look(c,Look{wall:own("wall"),roof:own("roof"),trim:own("trim"),door:own("door"),finish:Finish::from_key(&str_arg(args,"finish")).unwrap_or_default()});Ok(())}
+                _=>Err("Satellite depots have parking facilities only.")
+            }
+        }));
+        return Some(match result{Ok(())=>Ok(json!({"ok":true})),Err(p)=>popup_answer(p)});
+    }
     Some(match what {
         "depot_build_at" => {
             let Some(a) = Area::from_key(&str_arg(args, "area")) else { return Some(Ok(json!({}))) };

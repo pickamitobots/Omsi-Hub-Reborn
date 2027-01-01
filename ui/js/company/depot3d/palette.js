@@ -166,9 +166,9 @@ function evening(c, key) {
 
 /** The palette of the look now on the page, with the company's own `look` (`plan.look`:
  * `wall`, `roof`, `trim`, `door` as `#rrggbb` or null, `finish`) over it. */
-export function palette(look = null) {
+export function palette(look = null, night = null) {
   const root = document.documentElement;
-  const dark = root.dataset.theme !== 'light';
+  const dark = typeof night === 'boolean' ? night : root.dataset.theme !== 'light';
   const accent = hex(getComputedStyle(root).getPropertyValue('--hub-accent') || '#2a75f7');
   const pal = { ...(dark ? EVENING : DAY), accent, trim: accent, dark };
   const [finish, wall] = FINISH[look?.finish] || FINISH.cladding;

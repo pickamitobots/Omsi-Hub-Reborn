@@ -42,10 +42,14 @@ pub enum Part {
     TyreSet,
     OilCanister,
     VBelt,
+    Gearbox,
+    Suspension,
+    Battery,
+    CoolingSystem,
 }
 
 impl Part {
-    pub const ALL: [Part; 10] = [Part::Engine, Part::Light, Part::Indicator, Part::Wiper, Part::AirConditioner, Part::Router, Part::BrakePads, Part::TyreSet, Part::OilCanister, Part::VBelt];
+    pub const ALL: [Part; 14] = [Part::Engine, Part::Light, Part::Indicator, Part::Wiper, Part::AirConditioner, Part::Router, Part::BrakePads, Part::TyreSet, Part::OilCanister, Part::VBelt, Part::Gearbox, Part::Suspension, Part::Battery, Part::CoolingSystem];
 
     /// Its name (English, translated when shown).
     pub fn label(self) -> &'static str {
@@ -60,6 +64,7 @@ impl Part {
             Part::TyreSet => "Tyre set",
             Part::OilCanister => "Oil canister",
             Part::VBelt => "V-belt",
+            Part::Gearbox => "Gearbox", Part::Suspension => "Suspension", Part::Battery => "Battery", Part::CoolingSystem => "Cooling system",
         }
     }
 
@@ -76,6 +81,7 @@ impl Part {
             Part::TyreSet => "autorenew",
             Part::OilCanister => "water_drop",
             Part::VBelt => "sync_alt",
+            Part::Gearbox => "settings", Part::Suspension => "build", Part::Battery => "battery_charging_full", Part::CoolingSystem => "water_drop",
         }
     }
 
@@ -92,6 +98,7 @@ impl Part {
             Part::TyreSet => 1_200_00,
             Part::OilCanister => 110_00,
             Part::VBelt => 70_00,
+            Part::Gearbox => 5_200_00, Part::Suspension => 1_600_00, Part::Battery => 480_00, Part::CoolingSystem => 900_00,
         }
     }
 
@@ -99,6 +106,7 @@ impl Part {
     pub fn hours(self) -> f64 {
         match self {
             Part::Engine => 20.0,
+            Part::Gearbox => 22.0, Part::Suspension => 7.0, Part::Battery => 2.0, Part::CoolingSystem => 5.0,
             Part::AirConditioner => 6.0,
             Part::BrakePads => 3.0,
             Part::Router | Part::TyreSet | Part::VBelt => 2.0,
@@ -110,6 +118,7 @@ impl Part {
     pub fn keep(self) -> u32 {
         match self {
             Part::Engine | Part::AirConditioner | Part::Router => 1,
+            Part::Gearbox | Part::Suspension | Part::Battery | Part::CoolingSystem => 1,
             Part::TyreSet | Part::VBelt => 2,
             Part::Light | Part::Indicator | Part::Wiper | Part::BrakePads => 3,
             Part::OilCanister => 4,
@@ -129,6 +138,7 @@ impl Part {
             Part::TyreSet => "Bus %{bus} waits in the workshop for a tyre set: there is none in the stores.",
             Part::OilCanister => "Bus %{bus} waits in the workshop for an oil canister: there is none in the stores.",
             Part::VBelt => "Bus %{bus} waits in the workshop for a V-belt: there is none in the stores.",
+            Part::Gearbox => "Bus %{bus} waits for a gearbox.", Part::Suspension => "Bus %{bus} waits for suspension parts.", Part::Battery => "Bus %{bus} waits for a battery.", Part::CoolingSystem => "Bus %{bus} waits for cooling system parts.",
         }
     }
 }
@@ -420,7 +430,7 @@ pub fn workshop_hours(c: &Company, date: &str) -> f64 {
 /// outside garage's `garage_days`), less with the research into repairs, a day less at an
 /// external depot (`research::auto_repair`); one at least.
 pub fn repair_days(c: &Company, part: Part, garage_days: i64, hours: f64) -> i64 {
-    let f = research::repair_factor(c);
+    let f = research::repair_factor(c) * super::maintenance::specialist_factor(c,part,&c.date);
     let days = if hours > 0.0 { (part.hours() * f / hours).ceil() as i64 } else { (garage_days as f64 * f).round() as i64 };
     let days = days.max(1);
     if research::auto_repair(c) {
@@ -433,6 +443,7 @@ pub fn repair_days(c: &Company, part: Part, garage_days: i64, hours: f64) -> i64
 /// The part a breakdown of `cost` needs (the bigger the damage the bigger the part; drawn from
 /// the company, the bus and the day).
 pub fn breakdown_part(c: &Company, v: &Vehicle, date: &str, cost: Cents) -> Part {
+    if let Some(s)=v.maintenance.as_ref() { let p=s.weakest(); if s.health(p)<55.0 { return p.part(); } }
     let size = match v.kind.size {
         BusSize::Midi => 0.8,
         BusSize::Solo => 1.0,
@@ -499,6 +510,7 @@ fn repair(c: &mut Company, date: &str, number: &str, until: &str, cost: Cents, h
     let room = cost * 9 / 10;
     let until = if c.stores.take(part) {
         fitted(c, part, number, Some(room));
+        if let Some(x)=c.fleet.iter_mut().find(|x|x.id==v.id) { super::maintenance::fitted(x,date,part); }
         dates::add(date, days)
     } else {
         c.stores.waiting.push(Waiting { vehicle: v.id, number: number.to_string(), parts: vec![part], since: date.to_string(), days, repair: true, credit: room });
@@ -519,6 +531,7 @@ fn service(c: &mut Company, date: &str, number: &str) {
     for p in service_parts(&v) {
         if c.stores.take(p) {
             fitted(c, p, number, None);
+            if let Some(x)=c.fleet.iter_mut().find(|x|x.id==v.id) { super::maintenance::fitted(x,date,p); }
         } else {
             missing.push(p);
         }
@@ -540,6 +553,7 @@ fn fit_waiting(c: &mut Company, day: &str) {
         for p in std::mem::take(&mut w.parts) {
             if c.stores.take(p) {
                 let off = fitted(c, p, &w.number, w.repair.then_some(w.credit));
+                if let Some(x)=c.fleet.iter_mut().find(|x|x.id==w.vehicle) { super::maintenance::fitted(x,day,p); }
                 if w.repair {
                     w.credit -= off;
                 }

@@ -8,7 +8,7 @@
 
 import { S } from '../store.js';
 import { language } from '../i18n.js';
-import { html, useEffect, useRef, useState, cmd, setCo, handOver, goTab, refresh } from './kit.js';
+import { html, useEffect, useRef, useState, cmd, setCo, handOver, goTab, refresh, ui } from './kit.js';
 import { useCallback } from '../../vendor/preact-htm.js';
 import { toast } from '../store.js';
 import { dark, lightGround, chosen } from '../hub/theme.js';
@@ -63,7 +63,8 @@ export function useMore(name, args = {}, on = true) {
 export async function actMore(name, args = {}) {
   let r;
   try {
-    r = await cmd('co_more_act', { act: name, ...args });
+    const siteActions=new Set(['depot_build_at','depot_build','depot_configure_parking','depot_configure_building','depot_move_bus','depot_move','depot_demolish','depot_land','depot_upgrade','depot_look']);
+    r = await cmd('co_more_act', { act: name, ...(siteActions.has(name)?{site:ui('depot').site||0}:{}), ...args });
   } catch (e) {
     toast(e.message, 'error');
     return null;

@@ -483,7 +483,7 @@ pub fn roll_breakdowns(c: &Company, date: &str, spans: &[(u32, i32, i32)]) -> Ve
         let Some(v) = c.vehicle(id) else { continue };
         let overdue = if v.km > v.next_service_km { 2.0 } else { 1.0 };
         // (a sandbox's breakdown factor: `sandbox::Sandbox::breakdowns`)
-        let p = super::econ_uk::BREAKDOWN_CHANCE * r.breakdown_factor * c.game_mode.rules().breakdowns * super::sandbox::of(c).breakdowns * (1.0 + (100.0 - v.condition) / 25.0) * overdue;
+        let p = super::econ_uk::BREAKDOWN_CHANCE * r.breakdown_factor * c.game_mode.rules().breakdowns * super::sandbox::of(c).breakdowns * (1.0 + (100.0 - v.condition) / 25.0) * overdue * super::maintenance::risk_factor(v);
         let mut rng = Rng::of(&[&c.id, "breakdown", &id.to_string()], day);
         if rng.chance(p) {
             out.push((id, rng.int(a as i64, b.max(a) as i64) as i32));
@@ -852,7 +852,7 @@ pub fn free_buses(c: &Company, s: &DayScript, not: u32, line_name: &str, start: 
         .collect();
     let mut out: Vec<(SpareBus, &super::model::Vehicle)> = Vec::new();
     for v in c.fleet.iter() {
-        if v.id == not || !v.held_on(&s.date) || v.fire_damage.is_some() || v.in_workshop(&s.date) || v.condition < 20.0 || morning.contains(&v.id) {
+        if v.id == not || !v.held_on(&s.date) || v.fire_damage.is_some() || super::maintenance::blocked(v,&s.date) || v.in_workshop(&s.date) || v.condition < 20.0 || morning.contains(&v.id) {
             continue;
         }
         if s.breaks.iter().any(|x| x.vehicle == v.id && x.at <= end) {

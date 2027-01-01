@@ -174,7 +174,7 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
     const floors = Math.max(1, p.offices.floors || 1);
     const h = 1 + floors * 3.6;
     const f = put(o, (mm, r) => {
-      const pal=o.design?palette(o.design.look):basePal;
+      const pal=o.design?palette(o.design.look,basePal.dark):basePal;
       const A = AREAS.offices;
       mm.box(r.x0, 0, r.z0 + 4, r.x1, h, r.z1, pal.wall, { area: A, top: pal.roof });
       for (let k = 0; k < floors; k++) {
@@ -193,6 +193,18 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
       };
       if (up.has('canteen')) back(r.x0 + 0.8, cx - 0.4);
       if (up.has('training_room')) back(cx + 0.4, r.x1 - 0.8);
+      // Staff parking behind the offices, entirely inside the module's spare strip.
+      if (!o.works && !up.has('canteen') && !up.has('training_room')) {
+        const n=Math.min(4,Math.ceil(((p.staff?.office||0)+(p.staff?.mechanics||0)+(p.staff?.drivers||0))/7),Math.max(0,Math.floor((r.x1-r.x0-2)/5.5)));
+        const colours=[[.22,.32,.49],[.55,.13,.12],[.45,.47,.49],[.15,.19,.24]];
+        for(let i=0;i<n;i++){
+          const x=r.x0+1+i*5.5,z=r.z0+1.1,col=colours[i];
+          mm.box(x,.25,z,x+4.3,.88,z+1.8,col,{area:A});
+          mm.box(x+1.12,.88,z+.12,x+3.1,1.4,z+1.68,pal.glass,{area:A});
+          mm.box(x+1.31,1.4,z+.18,x+2.94,1.46,z+1.62,col,{area:A});
+          for(const dx of [.65,2.95]) for(const dz of [-.08,1.64]) mm.box(x+dx,.05,z+dz,x+dx+.68,.48,z+dz+.23,[.09,.09,.10],{area:A});
+        }
+      }
       if (up.has('control_room')) {
         mm.box(r.x1 - 7, h, r.z1 - 7, r.x1 - 1.5, h + 2.6, r.z1 - 1.5, pal.wall, { area: A, top: pal.roof });
         mm.box(r.x1 - 7.05, h + 0.9, r.z1 - 7.05, r.x1 - 1.45, h + 2.1, r.z1 - 1.45, pal.glass, { area: A, glow: 0.9 });
@@ -211,7 +223,7 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
   const bays = of('workshop');
   bays.forEach((o, k) => {
     const f = put(o, (mm, r, fr) => {
-      const pal=o.design?palette(o.design.look):basePal;
+      const pal=o.design?palette(o.design.look,basePal.dark):basePal;
       const t = 0.5;
       const A = AREAS.workshop;
       mm.box(r.x0, 0, r.z0, r.x1, H, r.z0 + t, pal.wall, { area: A });
@@ -265,7 +277,7 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
   // floor, the recycled water's tanks on its roof
   of('wash').forEach((o, k) => {
     const f = put(o, (mm, r) => {
-      const pal=o.design?palette(o.design.look):basePal;
+      const pal=o.design?palette(o.design.look,basePal.dark):basePal;
       const cx = (r.x0 + r.x1) / 2;
       const A = AREAS.wash;
       mm.flat(r.x0 + 1, r.z0, r.x1 - 1, r.z1, 0.04, pal.washLane, A);
@@ -296,7 +308,7 @@ export function buildScene(p, pal, level = { trees: true, town: 2 }) {
   // the diesel station: a canopy on four columns over its pumps, a band in the accent
   for (const o of of('fuel')) {
     const f = put(o, (mm, r) => {
-      const pal=o.design?palette(o.design.look):basePal;
+      const pal=o.design?palette(o.design.look,basePal.dark):basePal;
       const A = AREAS.fuel;
       const inset = 2;
       for (const [x, z] of [
@@ -442,7 +454,7 @@ export function ghostMesh(L, area, x, y, rot, pal, zone=null, design=null) {
   const f = frame(rot, x * cell, y * cell, lw, ld);
   const lm = new Mesh();
   const h = ghostHeight(area);
-  const paint=design?palette(design.look):pal;
+  const paint=design?palette(design.look,pal.dark):pal;
   lm.box(0.2, 0.06, 0.2, lw - 0.2, h, ld - 0.2, area==='parking'?paint.asphalt:paint.wall,{top:area==='parking'?paint.asphalt:paint.roof});
   if(area==='parking') parkingGeometry(lm,{x0:0,x1:lw,z0:0,z1:ld},zone||{},paint,L.parking_per||12,AREAS.parking,h+.03);
   else buildingStyle(lm,{x0:0,x1:lw,z0:0,z1:ld},h,design?.style,paint,AREAS[area],area);

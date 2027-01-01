@@ -6,6 +6,7 @@
 
 import { html, useEffect, useState, tr, setCo, setUi, ui, act, useView, useSize, textW, goTab, Icon, Btn, Seg, Section, Meter, Dialog, Select, useGone } from './kit.js';
 import { DealerPage } from './dealer.js';
+import { actMore } from './more.js';
 import { photo, wantPhoto } from '../hub/photos.js';
 
 export function FleetPage() {
@@ -212,9 +213,21 @@ export function VehicleDialog({ d }) {
       <div class="right">${v.rows.map((r) => html`<${PriceRow} r=${r} />`)}
         ${v.age && html`<${AgeSet} a=${v.age} onSet=${(y) => act('bus_age', { id: d.id, year: y })} />`}
         <div class=${'co-para t-' + v.tone} style="font-weight:700;margin-top:10px;line-height:26px">${v.status}</div>
+        ${v.maintenance && html`<${MaintenancePanel} m=${v.maintenance} id=${v.id} />`}
         ${v.crew && html`<${BusCrew} c=${v.crew} />`}</div>
     </div>
   </${Dialog}>`;
+}
+
+function MaintenancePanel({ m,id }) {
+  const [pending,setPending]=useState(false);
+  const run=async(name,args)=>{if(pending)return;setPending(true);try{await actMore(name,{id,...args});}finally{setPending(false);}};
+  return html`<div style="margin-top:14px;border:1px solid var(--hub-hairline);border-radius:8px;padding:12px;display:grid;gap:10px">
+    <b>${tr("Component maintenance")}</b>
+    <div style="display:flex;align-items:center;gap:12px"><div style="flex:1"><span class="co-note">${tr("Next inspection")}</span><b class=${m.overdue?"t-danger":""} style="display:block">${m.due}${m.overdue?" · "+tr("Inspection overdue"):""}</b></div><${Btn} kind="primary" label=${tr("Inspect")+" · "+m.inspection_cost} disabled=${pending||!m.ready} onClick=${()=>run("maintenance_inspect",{})}/></div>
+    <div style="display:grid;gap:8px">${m.components.map(c=>html`<div style="display:grid;grid-template-columns:minmax(95px,1fr) minmax(80px,1fr) 40px minmax(115px,auto);align-items:center;gap:8px"><b class="cut" title=${c.name}>${c.name}</b><${Meter} frac=${c.health/100} tone=${c.tone}/><span class=${"t-"+c.tone}>${Math.round(c.health)}%</span><${Btn} kind="ghost" title=${tr("Spare parts in stock")+": "+c.stock} label=${tr("Replace")+" · "+c.cost} disabled=${pending||!c.ready||c.health>=99.9} onClick=${()=>run("maintenance_replace",{component:c.key})}/></div>`)}</div>
+    <details><summary style="cursor:pointer;font-weight:600">${tr("Maintenance history")}</summary>${m.history.length?m.history.map(h=>html`<div class="co-crew-row"><span class="co-crew-what">${h.action}${h.part?" · "+h.part:""}</span><span class="co-crew-when">${h.date} · ${h.km} · ${h.cost}</span></div>`):html`<p class="co-note">${tr("No maintenance records yet.")}</p>`}</details>
+  </div>`;
 }
 
 /** A bus's handover notes of today and its defects (`fleet::crew_json`). */

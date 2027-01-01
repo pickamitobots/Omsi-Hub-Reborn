@@ -148,7 +148,7 @@ fn is_one_of(t: &TourOfDay, keys: &[(String, String)]) -> bool {
 /// (`live`) need neither.
 pub fn assign(c: &Company, tours: Vec<TourOfDay>, player: &[(String, String)], live: &[(String, String)]) -> Plan {
     let date = c.date.clone();
-    let mut buses: Vec<(u32, BusSize, i32)> = c.fleet.iter().filter(|v| v.held_on(&date) && v.fire_damage.is_none() && !v.in_workshop(&date) && v.condition >= 20.0).map(|v| (v.id, v.kind.size, i32::MIN)).collect();
+    let mut buses: Vec<(u32, BusSize, i32)> = c.fleet.iter().filter(|v| v.held_on(&date) && v.fire_damage.is_none() && !super::maintenance::blocked(v,&date) && !v.in_workshop(&date) && v.condition >= 20.0).map(|v| (v.id, v.kind.size, i32::MIN)).collect();
     let mut people: Vec<(u32, Vec<Block>)> = c.staff.iter().filter(|e| staff::drives(e) && e.employed_on(&date) && !e.absent(&date) && e.week_days < WEEK_DAYS).map(|e| (e.id, Vec::new())).collect();
     let mut plans: Vec<TourPlan> = Vec::new();
     let mut tours = tours;
@@ -1142,6 +1142,8 @@ pub fn close_day_with(c: &mut Company, tours: Vec<TourOfDay>, unassigned: &[(Str
     // 6. the buses tonight: kilometres, wear, breakdowns, services
     let tomorrow = dates::add(&date, 1);
     let mut repairs: Vec<(Cents, String)> = Vec::new();
+    let mut recoveries: Vec<(Cents, String)> = Vec::new();
+    let recovery_cost=(c.price_index*180_00.0).round() as Cents;
     let mut serviced: Vec<u32> = Vec::new();
     // (the breakdowns and accidents logged with the buses' defects: `crew::log_fault`)
     let mut faults: Vec<(u32, bool, String)> = Vec::new();
@@ -1158,6 +1160,7 @@ pub fn close_day_with(c: &mut Company, tours: Vec<TourOfDay>, unassigned: &[(Str
             driven += km;
             v.condition = (v.condition - km * wear_km).max(0.0);
         }
+        super::maintenance::wear(v, &date, driven);
         if super::fire::roll(&c.id, &date, v, driven) { fires.push(v.id); continue; }
         if let Some(x) = cut.iter().find(|x| x.vehicle == v.id && x.accident) {
             // (an accident: in the workshop for its damage, booked with the day's accidents)
@@ -1166,6 +1169,7 @@ pub fn close_day_with(c: &mut Company, tours: Vec<TourOfDay>, unassigned: &[(Str
             let days = if mechanics > 0 { (days - 1).max(1) } else { days };
             v.workshop_until = Some(dates::add(&date, days));
             v.condition = (v.condition - 8.0).max(0.0);
+            super::maintenance::fault(v,&date,true);
             faults.push((v.id, true, dates::add(&date, days)));
         } else if cut.iter().any(|x| x.vehicle == v.id) {
             let days = rng.int(1, 3);
@@ -1176,6 +1180,10 @@ pub fn close_day_with(c: &mut Company, tours: Vec<TourOfDay>, unassigned: &[(Str
             v.workshop_until = Some(until.clone());
             v.breakdowns += 1;
             v.condition = (v.condition - 5.0).max(0.0);
+            super::maintenance::fault(v,&date,false);
+            let tow=if warranted.contains(&v.id){0}else{recovery_cost};
+            super::maintenance::recovered(v,&date,tow);
+            if tow>0 {recoveries.push((tow,format!("Roadside recovery: {}",v.number)));}
             faults.push((v.id, false, until.clone()));
             let cost = if warranted.contains(&v.id) { 0 } else { cost };
             repairs.push((cost, format!("{} {}", v.number, v.name)));
@@ -1185,6 +1193,7 @@ pub fn close_day_with(c: &mut Company, tours: Vec<TourOfDay>, unassigned: &[(Str
             v.condition = v.condition.max(market::serviced_condition(dates::years_between(&v.built, &date)));
             v.next_service_km = ((v.km / market::SERVICE_KM).floor() + 1.0) * market::SERVICE_KM;
             report.notes.push(Note::Service { number: v.number.clone() });
+            super::maintenance::workshop(v,&date,super::depot::JobKind::Service,0);
             serviced.push(v.id);
         }
     }
@@ -1192,6 +1201,7 @@ pub fn close_day_with(c: &mut Company, tours: Vec<TourOfDay>, unassigned: &[(Str
     for (cost, text) in repairs {
         c.book(BookingKind::Repair, -cost, text, false);
     }
+    for (cost,text) in recoveries {c.book(BookingKind::Repair,-cost,text,false);}
     for (id, accident, until) in faults {
         super::crew::log_fault(c, id, if accident { super::crew::ACCIDENT } else { super::crew::BREAKDOWN }, &until);
     }
@@ -1364,6 +1374,7 @@ pub fn close_day_with(c: &mut Company, tours: Vec<TourOfDay>, unassigned: &[(Str
     }
     let gone: Vec<(String, String)> = c.fleet.iter().filter(|v| !v.held_on(&tomorrow)).map(|v| (v.number.clone(), v.name.clone())).collect();
     c.fleet.retain(|v| v.held_on(&tomorrow));
+    super::maintenance::auto(c);
     for (number, name) in gone {
         report.notes.push(Note::Returned { number, name });
     }
@@ -1391,6 +1402,64 @@ mod tests {
             cuts: None,
             duty_max: None,
         }
+    }
+
+    #[test]
+    fn reborn_102_component_maintenance() {
+        use super::super::maintenance::{self as m, Component as P};
+        let mut c=company(GameMode::Normal,1,0);
+        let date=c.date.clone();
+        let id=c.fleet[0].id;
+        c.stores=super::super::parts::Stores::first();
+        m::init(&mut c.fleet[0],&date);
+        c.fleet[0].maintenance.as_mut().unwrap().health=[100.;7];
+        m::wear(&mut c.fleet[0],&date,10_000.);
+        let s=m::state(&c.fleet[0],&date);
+        assert!(s.health(P::Tyres)<s.health(P::Engine));
+        c.fleet[0].maintenance.as_mut().unwrap().health[2]=10.;
+        assert!(m::blocked(&c.fleet[0],&date));
+        let stock=c.stores.count(P::Brakes.part());
+        let cash=c.cash;
+        m::replace(&mut c,id,P::Brakes).unwrap();
+        assert_eq!(c.stores.count(P::Brakes.part()),stock-1);
+        assert_eq!(m::state(&c.fleet[0],&date).health(P::Brakes),100.);
+        assert!(c.cash<cash);
+        assert!(c.fleet[0].in_workshop(&date));
+        c.date=dates::add(&date,3);
+        assert!(m::inspect(&mut c,id).unwrap());
+        assert!(!m::blocked(&c.fleet[0],&c.date));
+        assert_eq!(m::state(&c.fleet[0],&c.date).history.len(),2);
+        let mut v=serde_json::to_value(&c.fleet[0]).unwrap();
+        v.as_object_mut().unwrap().remove("maintenance");
+        v.as_object_mut().unwrap().remove("depot_id");
+        let mut old:super::super::model::Vehicle=serde_json::from_value(v).unwrap();
+        assert!(old.maintenance.is_none());
+        assert_eq!(old.depot_id,0);
+        m::init(&mut old,&c.date);
+        assert!(old.maintenance.is_some());
+    }
+
+    #[test]
+    fn reborn_102_satellite_depot() {
+        use super::super::depot_network as net;
+        let mut c=company(GameMode::Normal,2,0);
+        let bus=c.fleet[0].id;
+        let capacity=net::total_capacity(&c);
+        let id=net::create(&mut c,"North depot").unwrap();
+        assert!(net::create(&mut c,"North depot").is_err());
+        assert!(net::total_capacity(&c)>capacity);
+        net::transfer(&mut c,bus,id).unwrap();
+        assert_eq!(net::allocated(&c,id,&c.date),1);
+        assert_eq!(net::projection(&c,id).fleet.len(),1);
+        assert_eq!(net::projection(&c,0).fleet.len(),1);
+        let cash=c.cash;
+        assert!(net::transfer(&mut c,bus,999).is_err());
+        assert_eq!(c.cash,cash);
+        let mut restored:Company=serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
+        net::migration(&mut restored);
+        assert_eq!(restored.vehicle(bus).unwrap().depot_id,id);
+        net::transfer(&mut restored,bus,0).unwrap();
+        assert_eq!(net::allocated(&restored,id,&restored.date),0);
     }
 
     fn company(d: GameMode, buses: usize, people: usize) -> Company {

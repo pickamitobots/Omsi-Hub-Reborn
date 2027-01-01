@@ -258,7 +258,11 @@ pub(crate) fn add_registered_numbered(c: &mut Company, bus: &MarketBus, reg: Reg
         built_auto: None,
         number_auto: chosen.map(|_| automatic),
         fire_damage: None,
+        maintenance: None,
+        depot_id: 0,
     });
+    if let Some(v)=c.fleet.last_mut() { super::maintenance::init(v,&c.date); }
+    super::depot_network::assign_new(c,id);
     id
 }
 

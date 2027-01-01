@@ -45,6 +45,7 @@ pub mod dates;
 pub mod day;
 pub mod dealer;
 pub mod depot;
+pub mod depot_network;
 pub mod duty_launch;
 pub mod dutycard;
 pub mod economy;
@@ -65,6 +66,7 @@ pub mod income;
 pub mod levels;
 pub mod licences;
 pub mod livery;
+pub mod maintenance;
 pub mod market;
 pub mod model;
 // (the people's names by the country the company plays in)
